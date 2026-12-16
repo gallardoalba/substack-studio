@@ -484,17 +484,21 @@ export default function App() {
     } catch {
       // La copia del estado actual es best-effort.
     }
+    const restoredSlug = String(entry.article?.slug || '')
+    const restoredSlugConflict = Boolean(
+      restoredSlug && articles.some((item) => item.id !== current.id && item.slug === restoredSlug)
+    )
     updateArticle({
       title: String(entry.article?.title || ''),
       subtitle: String(entry.article?.subtitle || ''),
-      slug: String(entry.article?.slug || ''),
+      slug: restoredSlug,
       markdown: String(entry.article?.markdown || ''),
       coverPath: String(entry.article?.coverPath || ''),
       coverUrl: String(entry.article?.coverUrl || ''),
-      slugConflict: false
+      slugConflict: restoredSlugConflict
     })
     pushToast('success', 'Copia de seguridad restaurada. Revisa el artículo antes de guardar o publicar.')
-  }, [restoreBackup, pushToast, updateArticle])
+  }, [restoreBackup, pushToast, updateArticle, articles])
 
   const anyModalOpen = Boolean(
     showSettings ||

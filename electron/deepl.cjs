@@ -198,7 +198,22 @@ async function deeplRequest(apiKey, method, apiPath, body, options = {}) {
         });
       }
 
-      const text = await response.text();
+      let text = '';
+      try {
+        text = await response.text();
+      } catch (error) {
+        if (signal?.aborted || error?.name === 'AbortError') {
+          throw new DeepLError('Traducción cancelada.', { code: 'ABORTED' });
+        }
+        if (error?.name === 'TimeoutError') {
+          throw new DeepLError('DeepL tardó demasiado en responder. Vuelve a intentarlo.', {
+            code: 'TIMEOUT'
+          });
+        }
+        throw new DeepLError('No se pudo conectar con DeepL. Comprueba tu conexión a internet.', {
+          code: 'NETWORK'
+        });
+      }
       let data = null;
       if (text.trim()) {
         try {

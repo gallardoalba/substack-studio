@@ -261,3 +261,63 @@ test('convierte imágenes de referencia en encabezados', async () => {
   assert.equal(doc.content[1].type, 'captionedImage');
   assert.equal(doc.content[1].content[0].attrs.src, 'https://cdn.test/ref.png');
 });
+
+test('no convierte en imagen la sintaxis dentro de código en línea', async () => {
+  const uploaded = [];
+  const upload = async (filePath) => {
+    uploaded.push(filePath);
+    return 'https://cdn.test/no-deberia.png';
+  };
+  const { doc, warnings } = await convertMarkdown(
+    'Uso `![no](https://cdn.test/a.png)` y ``![](foto.png)`` aquí',
+    { upload }
+  );
+  assert.equal(uploaded.length, 0);
+  assert.equal(warnings.length, 0);
+  assert.equal(doc.content.length, 1);
+  assert.equal(doc.content[0].type, 'paragraph');
+  assert.equal(doc.content[0].content.some((node) => node.type === 'image2'), false);
+  const codeNodes = doc.content[0].content.filter(
+    (node) => node.marks?.some((mark) => mark.type === 'code')
+  );
+  assert.equal(codeNodes.length, 2);
+  assert.equal(codeNodes[0].text, '![no](https://cdn.test/a.png)');
+  assert.equal(codeNodes[1].text, '![](foto.png)');
+});
+
+test('rechaza imágenes locales fuera de allowedRoot y symlinks externos', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'substack-md-root-'));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'substack-md-outside-'));
+  const assets = path.join(root, 'assets');
+  fs.mkdirSync(assets);
+  fs.writeFileSync(path.join(outside, 'secreto.png'), Buffer.from([137, 80, 78, 71]));
+  fs.writeFileSync(path.join(assets, 'valida.png'), Buffer.from([137, 80, 78, 71]));
+  fs.symlinkSync(path.join(outside, 'secreto.png'), path.join(assets, 'enlace.png'));
+  const uploaded = [];
+  const upload = async (filePath) => {
+    uploaded.push(path.basename(filePath));
+    return `https://cdn.test/${path.basename(filePath)}`;
+  };
+
+  const { doc, warnings } = await convertMarkdown(
+    [
+      '![externa](../outside/secreto.png)',
+      '',
+      '![enlace](assets/enlace.png)',
+      '',
+      '![valida](assets/valida.png)'
+    ].join('\n'),
+    { baseDir: root, allowedRoot: assets, upload }
+  );
+
+  assert.deepEqual(uploaded, ['valida.png']);
+  const images = doc.content.filter((node) => node.type === 'captionedImage');
+  assert.equal(images.length, 1);
+  assert.equal(images[0].content[0].attrs.src, 'https://cdn.test/valida.png');
+  assert.equal(images[0].content[1].content[0].text, 'valida');
+  assert.ok(warnings.some((warning) => warning.includes('2 imagen(es)')));
+  assert.ok(warnings.some((warning) => warning.includes('../outside/secreto.png')));
+
+  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(outside, { recursive: true, force: true });
+});

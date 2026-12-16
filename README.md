@@ -23,8 +23,8 @@ Download the AppImage or `.deb` package from the [Releases](https://github.com/g
 **AppImage**
 
 ```bash
-chmod +x substack-studio-0.9.5-x86_64.AppImage
-./substack-studio-0.9.5-x86_64.AppImage
+chmod +x substack-studio-0.9.6-x86_64.AppImage
+./substack-studio-0.9.6-x86_64.AppImage
 ```
 
 If FUSE 2 is missing, install `libfuse2`/`libfuse2t64`, run it with `--appimage-extract-and-run`, or use the `.deb` package.
@@ -42,7 +42,7 @@ sudo apt-get install substack-studio
 **Debian / Ubuntu (local package)**
 
 ```bash
-sudo apt install ./substack-studio-0.9.5-amd64.deb
+sudo apt install ./substack-studio-0.9.6-amd64.deb
 substack-studio
 ```
 
@@ -89,7 +89,7 @@ Security and privacy:
 
 - Publication and Mastodon URLs must use HTTPS; plain HTTP is only accepted for `localhost`/`127.0.0.1` during development and tests.
 - The Substack login window uses an in-memory, isolated session that is cleared when it closes. Renderer sandboxing and session permissions are locked down.
-- Local images are served through a restricted `substack-local://` protocol that only reads files inside `assets/`.
+- Local images, covers, and Markdown uploads are restricted to files inside `assets/` and served through a restricted `substack-local://` protocol.
 - Secrets are encrypted with the operating system keychain when available (file permissions `0600` otherwise). If a stored secret cannot be decrypted, it is preserved until you explicitly replace or remove it.
 - Backups retain the latest 30 copies per article. Slug warnings, remote conflict dialogs, and toast notifications surface destructive or ambiguous operations before they happen.
 

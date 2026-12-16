@@ -189,7 +189,14 @@ async function request(settings, method, apiPath, options = {}) {
       code: 'NETWORK'
     });
   }
-  const text = await response.text();
+  let text = '';
+  try {
+    text = await response.text();
+  } catch {
+    throw new MastodonError('No se pudo conectar con Mastodon. Comprueba tu conexión a internet.', {
+      code: 'NETWORK'
+    });
+  }
   let data = null;
   if (text.trim()) {
     try {
@@ -300,7 +307,14 @@ async function uploadMedia(settings, filePath, options = {}) {
       code: 'NETWORK'
     });
   }
-  const text = await response.text();
+  let text = '';
+  try {
+    text = await response.text();
+  } catch {
+    throw new MastodonError('No se pudo subir la imagen a Mastodon. Comprueba tu conexión.', {
+      code: 'NETWORK'
+    });
+  }
   let data = null;
   if (text.trim()) {
     try {
