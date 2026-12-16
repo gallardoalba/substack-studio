@@ -1,6 +1,16 @@
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 
+DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+  if (node.tagName === 'A') {
+    node.setAttribute('rel', 'noopener noreferrer')
+  } else if (node.tagName === 'IMG') {
+    node.setAttribute('referrerpolicy', 'no-referrer')
+    node.setAttribute('loading', 'lazy')
+    node.setAttribute('decoding', 'async')
+  }
+})
+
 export function slugify(input) {
   return String(input || '')
     .normalize('NFD')

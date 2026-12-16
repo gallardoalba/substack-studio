@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   CheckIcon,
   CloudIcon,
@@ -44,6 +44,7 @@ export default function Editor({
   onViewModeChange,
   onChange,
   onTitleChange,
+  onSlugChange,
   onNotify,
   onOpenExternal,
   onFlush,
@@ -57,15 +58,17 @@ export default function Editor({
 }) {
   const textareaRef = useRef(null)
   const pendingSelection = useRef(null)
+  const escapeTabRef = useRef(false)
   const [coverBusy, setCoverBusy] = useState(false)
+  const deferredMarkdown = useDeferredValue(article.markdown)
 
   const html = useMemo(() => {
     try {
-      return renderMarkdown(article.markdown)
+      return renderMarkdown(deferredMarkdown)
     } catch {
       return ''
     }
-  }, [article.markdown])
+  }, [deferredMarkdown])
 
   const words = useMemo(() => countWords(article.markdown), [article.markdown])
   const chars = useMemo(() => countChars(article.markdown), [article.markdown])
@@ -307,6 +310,10 @@ export default function Editor({
   }
 
   function handleKeyDown(event) {
+    if (event.key === 'Escape') {
+      escapeTabRef.current = true
+      return
+    }
     const mod = event.ctrlKey || event.metaKey
     if (mod && !event.altKey) {
       const key = event.key.toLowerCase()
@@ -336,6 +343,10 @@ export default function Editor({
       }
     }
     if (event.key === 'Tab') {
+      if (escapeTabRef.current) {
+        escapeTabRef.current = false
+        return
+      }
       event.preventDefault()
       if (event.shiftKey) dedentLines()
       else insertText('  ')
@@ -379,15 +390,7 @@ export default function Editor({
                   <input
                     id="slug-input"
                     value={article.slug}
-                    onChange={(event) =>
-                      onChange({
-                        slug: event.target.value
-                          .toLowerCase()
-                          .replace(/\s+/g, '-')
-                          .replace(/[^a-z0-9-]/g, ''),
-                        slugConflict: false
-                      })
-                    }
+                    onChange={(event) => onSlugChange(event.target.value)}
                     placeholder={slugify(article.title) || 'mi-articulo'}
                     spellCheck={false}
                   />
@@ -435,7 +438,7 @@ export default function Editor({
                     type="button"
                     className="link-btn"
                     onClick={onRefresh}
-                    disabled={refreshing}
+                    disabled={refreshing || busy}
                   >
                     <CloudIcon width={13} height={13} />
                     {refreshing ? 'Comprobando…' : 'Comprobar estado en Substack'}
@@ -567,6 +570,9 @@ export default function Editor({
               value={article.markdown}
               onChange={(event) => onChange({ markdown: event.target.value })}
               onKeyDown={handleKeyDown}
+              onBlur={() => {
+                escapeTabRef.current = false
+              }}
               onPaste={handlePaste}
               onDrop={handleDrop}
               onDragOver={(event) => {

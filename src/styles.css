@@ -2665,3 +2665,14 @@ body,
   line-height: 1.45;
   color: var(--muted);
 }
+
+.settings-warning {
+  margin: 0 0 12px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--warning-border);
+  background: var(--warning-bg);
+  color: var(--amber);
+  font-size: 12px;
+  line-height: 1.5;
+}

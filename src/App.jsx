@@ -9,7 +9,7 @@ import Modal from './components/Modal'
 import Toasts from './components/Toasts'
 import { ExternalIcon, FeatherIcon, PlusIcon } from './components/Icons'
 import { formatRelative, slugify, STATUS_LABELS, uuid } from './lib/utils'
-import { fingerprintArticle } from './lib/fingerprint'
+import { matchesStoredFingerprint } from './lib/fingerprint'
 import { api } from './lib/api'
 
 function EmptyWorkspace({ onNew, onOpenSettings, connected }) {
@@ -74,6 +74,7 @@ export default function App() {
   const [showMastodon, setShowMastodon] = useState(false)
   const [articleToDelete, setArticleToDelete] = useState(null)
   const [restoreBackup, setRestoreBackup] = useState(null)
+  const [conflictDialog, setConflictDialog] = useState(null)
   const [busy, setBusy] = useState(null)
   const [refreshing, setRefreshing] = useState(false)
   const [toasts, setToasts] = useState([])
@@ -286,14 +287,37 @@ export default function App() {
 
   const handleTitleChange = useCallback(
     (value) => {
+      const autoAfter = slugify(value)
+      const hasLocalConflict = Boolean(
+        autoAfter &&
+          articles.some((item) => item.id !== activeId && item.slug === autoAfter)
+      )
       updateArticle((previous) => {
         const autoBefore = slugify(previous.title)
-        const autoAfter = slugify(value)
         const shouldUpdateSlug = !previous.slug || previous.slug === autoBefore
-        return { title: value, ...(shouldUpdateSlug ? { slug: autoAfter, slugConflict: false } : {}) }
+        return {
+          title: value,
+          ...(shouldUpdateSlug
+            ? { slug: autoAfter, slugConflict: hasLocalConflict }
+            : {})
+        }
       })
     },
-    [updateArticle]
+    [activeId, articles, updateArticle]
+  )
+
+  const handleSlugChange = useCallback(
+    (value) => {
+      const slug = String(value || '')
+        .toLowerCase()
+        .replace(/\s+/g, '-')
+        .replace(/[^a-z0-9-]/g, '')
+      const hasLocalConflict = Boolean(
+        slug && articles.some((item) => item.id !== activeId && item.slug === slug)
+      )
+      updateArticle({ slug, slugConflict: hasLocalConflict })
+    },
+    [activeId, articles, updateArticle]
   )
 
   const handleViewModeChange = useCallback((mode) => {
@@ -318,6 +342,8 @@ export default function App() {
       coverPath: '',
       coverUrl: '',
       substackId: null,
+      substackPublicationUrl: '',
+      remoteUpdatedAt: '',
       status: 'local',
       publishedUrl: '',
       editUrl: '',
@@ -476,7 +502,8 @@ export default function App() {
       showMastodon ||
       publishDialog ||
       articleToDelete ||
-      restoreBackup
+      restoreBackup ||
+      conflictDialog
   )
 
   useEffect(() => {
@@ -501,8 +528,8 @@ export default function App() {
   }, [anyModalOpen, handleNew, toggleTheme, openPublishDialog])
 
   const handlePush = useCallback(
-    async ({ publish = false, sendEmail = false } = {}) => {
-      if (busyRef.current) return
+    async ({ publish = false, sendEmail = false, force = false } = {}) => {
+      if (busyRef.current || refreshingRef.current) return
       const initial = articleRef.current
       if (!initial) return
       if (!settings?.connected) {
@@ -516,6 +543,7 @@ export default function App() {
       }
       busyRef.current = true
       setPublishDialog(null)
+      setConflictDialog(null)
       setBusy(publish ? 'publish' : 'draft')
       const savedLocally = await flushSave()
       if (!savedLocally) {
@@ -524,58 +552,59 @@ export default function App() {
         return
       }
       const snapshot = articleRef.current || initial
-      try {
-        const result = await api.pushArticle({ article: snapshot, publish, sendEmail })
-        const stillSame = articleRef.current === snapshot
-        if (stillSame) {
-          const merged = { ...snapshot, ...result.updates }
-          dirtyRef.current = false
-          setArticle(merged)
-          syncListWithArticle(merged)
-          setSaveState('saved')
-          setLastSavedAt(new Date())
-        } else {
-          dirtyRef.current = true
-          setArticle((previous) => (previous ? { ...previous, ...result.updates } : previous))
+      const applyRemoteUpdates = (updates) => {
+        if (!updates || typeof updates !== 'object') return
+        const current = articleRef.current
+        const stillActive = Boolean(current && current.id === snapshot.id)
+        if (stillActive) {
+          const stillSame = current === snapshot
+          setArticle((previous) =>
+            previous && previous.id === snapshot.id ? { ...previous, ...updates } : previous
+          )
           setArticles((previous) =>
             previous.map((item) =>
-              item.id === snapshot.id ? { ...item, ...result.updates } : item
+              item.id === snapshot.id ? { ...item, ...updates } : item
             )
           )
-          setSaveState('dirty')
+          if (stillSame) {
+            dirtyRef.current = false
+            setSaveState('saved')
+            setLastSavedAt(new Date())
+          } else {
+            dirtyRef.current = true
+            setSaveState('dirty')
+          }
+        } else {
+          setArticles((previous) =>
+            previous.map((item) =>
+              item.id === snapshot.id ? { ...item, ...updates } : item
+            )
+          )
         }
+      }
+      try {
+        const result = await api.pushArticle({ article: snapshot, publish, sendEmail, force })
+        applyRemoteUpdates(result.updates)
         pushToast('success', result.message)
         for (const warning of result.warnings || []) {
           pushToast('warning', warning, 11000)
         }
       } catch (error) {
-        if (error.partial && typeof error.partial === 'object') {
-          const partial = error.partial
-          const stillSame = articleRef.current === snapshot
-          if (stillSame) {
-            const merged = { ...snapshot, ...partial }
-            dirtyRef.current = false
-            setArticle(merged)
-            syncListWithArticle(merged)
-            setSaveState('saved')
-            setLastSavedAt(new Date())
-          } else {
-            dirtyRef.current = true
-            setArticle((previous) => (previous ? { ...previous, ...partial } : previous))
-            setArticles((previous) =>
-              previous.map((item) => (item.id === snapshot.id ? { ...item, ...partial } : item))
-            )
-            setSaveState('dirty')
+        if (error.code === 'REMOTE_CONFLICT') {
+          setConflictDialog({ publish, sendEmail })
+        } else {
+          if (error.partial && typeof error.partial === 'object') {
+            applyRemoteUpdates(error.partial)
           }
+          pushToast('error', error.message || 'No se pudo conectar con Substack.', 12000)
+          if (error.code === 'AUTH' || error.code === 'NOT_CONNECTED') openSettings('substack')
         }
-        pushToast('error', error.message || 'No se pudo conectar con Substack.', 12000)
-        if (error.code === 'AUTH' || error.code === 'NOT_CONNECTED') openSettings('substack')
       } finally {
         busyRef.current = false
         setBusy(null)
       }
     },
-    [flushSave, pushToast, settings, syncListWithArticle]
+    [flushSave, pushToast, settings]
   )
 
   const handleRefresh = useCallback(async () => {
@@ -597,7 +626,11 @@ export default function App() {
       if (!saved) return
       const target = articleRef.current || current
       const result = await api.refreshArticle({ article: target })
-      setArticle((previous) => (previous ? { ...previous, ...result.updates } : previous))
+      if (articleRef.current && articleRef.current.id === target.id) {
+        setArticle((previous) =>
+          previous && previous.id === target.id ? { ...previous, ...result.updates } : previous
+        )
+      }
       setArticles((previous) =>
         previous.map((item) => (item.id === target.id ? { ...item, ...result.updates } : item))
       )
@@ -640,7 +673,9 @@ export default function App() {
 
   const handleMastodonPosted = useCallback((articleId, result) => {
     const updates = result && result.updates ? result.updates : {}
-    setArticle((previous) => (previous ? { ...previous, ...updates } : previous))
+    setArticle((previous) =>
+      previous && previous.id === articleId ? { ...previous, ...updates } : previous
+    )
     setArticles((previous) =>
       previous.map((item) => (item.id === articleId ? { ...item, ...updates } : item))
     )
@@ -662,6 +697,9 @@ export default function App() {
           const suffix = String(meta.targetLang || '').toLowerCase().replace(/[^a-z0-9]+/g, '-')
           baseSlug = `${baseSlug}-${suffix}`.replace(/-+$/g, '')
         }
+        const copyHasSlugConflict = articles.some(
+          (item) => item.id !== current.id && item.slug === baseSlug
+        )
         const fresh = {
           id: uuid(),
           title: String(copyTitle || ''),
@@ -671,12 +709,14 @@ export default function App() {
           coverPath: current.coverPath || '',
           coverUrl: '',
           substackId: null,
+          substackPublicationUrl: '',
+          remoteUpdatedAt: '',
           status: 'local',
           publishedUrl: '',
           editUrl: '',
           publishedAt: null,
           hasUnpublishedChanges: false,
-          slugConflict: false,
+          slugConflict: copyHasSlugConflict,
           syncedFingerprint: '',
           createdAt: now,
           updatedAt: now,
@@ -713,9 +753,13 @@ export default function App() {
         (current.status || 'local') === 'local' &&
         wasAutoSlug
       const candidateSlug = canAutoSlug ? slugify(translated.title || '') : ''
+      const candidateConflict = Boolean(
+        candidateSlug &&
+          articles.some((item) => item.id !== current.id && item.slug === candidateSlug)
+      )
       const slugUpdate =
         candidateSlug && candidateSlug !== current.slug
-          ? { slug: candidateSlug, slugConflict: false }
+          ? { slug: candidateSlug, slugConflict: candidateConflict }
           : {}
       updateArticle((previous) => ({
         title: meta.translateMeta ? translated.title : previous.title,
@@ -729,7 +773,7 @@ export default function App() {
         6500
       )
     },
-    [flushSave, pushToast, updateArticle]
+    [articles, flushSave, pushToast, updateArticle]
   )
 
   if (loading) {
@@ -750,7 +794,7 @@ export default function App() {
     article &&
       status !== 'local' &&
       article.syncedFingerprint &&
-      fingerprintArticle(article) !== article.syncedFingerprint
+      !matchesStoredFingerprint(article, article.syncedFingerprint)
   )
 
   return (
@@ -804,7 +848,7 @@ export default function App() {
                   type="button"
                   className="secondary-btn"
                   onClick={() => handlePush({ publish: false })}
-                  disabled={Boolean(busy)}
+                  disabled={Boolean(busy) || refreshing}
                   title="Guarda una copia en Substack como borrador (no visible en la web)"
                 >
                   {busy === 'draft' ? 'Guardando…' : 'Guardar borrador'}
@@ -813,7 +857,7 @@ export default function App() {
                   type="button"
                   className="primary-btn"
                   onClick={openPublishDialog}
-                  disabled={Boolean(busy)}
+                  disabled={Boolean(busy) || refreshing}
                 >
                   {busy === 'publish'
                     ? isPublished
@@ -836,6 +880,7 @@ export default function App() {
               onViewModeChange={handleViewModeChange}
               onChange={updateArticle}
               onTitleChange={handleTitleChange}
+              onSlugChange={handleSlugChange}
               onNotify={pushToast}
               onOpenExternal={openExternal}
               onFlush={flushSave}
@@ -956,6 +1001,45 @@ export default function App() {
             Se restaurará el contenido de{' '}
             <strong>{String(restoreBackup.article?.title || '').trim() || 'Sin título'}</strong> tal como
             estaba {formatRelative(restoreBackup.backedUpAt)}. Antes se guardará una copia del estado actual.
+          </p>
+        </Modal>
+      ) : null}
+
+      {conflictDialog ? (
+        <Modal
+          title="La entrada cambió en Substack"
+          onClose={() => setConflictDialog(null)}
+          width={500}
+          footer={
+            <>
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={() => setConflictDialog(null)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="danger-btn"
+                onClick={() => {
+                  const options = conflictDialog
+                  setConflictDialog(null)
+                  handlePush({ ...options, force: true })
+                }}
+              >
+                Sobrescribir con la versión local
+              </button>
+            </>
+          }
+        >
+          <p className="confirm-copy">
+            Esta entrada tiene cambios guardados en Substack desde la última sincronización. Si
+            continúas, el contenido remoto se reemplazará por la versión local de este editor.
+          </p>
+          <p className="confirm-copy muted">
+            También puedes cerrar este aviso, abrir la entrada en Substack con el botón «Substack» y
+            revisar allí los cambios antes de decidir.
           </p>
         </Modal>
       ) : null}

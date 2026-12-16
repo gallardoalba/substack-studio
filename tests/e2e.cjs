@@ -832,6 +832,33 @@ async function main() {
     assert.equal(state.publishCalls.at(-1).id, 103);
     assert.equal(Object.keys(state.drafts).length, 3);
 
+    state.drafts[103].draft_updated_at = 'rev-e2e-1';
+    await win.getByRole('button', { name: /Comprobar estado en Substack/ }).click();
+    await toastWith('Estado actualizado: publicado en Substack.');
+    await waitForArticleFile(
+      userData,
+      'Choque de slug',
+      (data) => data.remoteUpdatedAt === 'rev-e2e-1'
+    );
+    state.drafts[103].draft_updated_at = 'rev-e2e-2';
+    await win.locator('.markdown-input').fill('# Choque\n\nVersión local para forzar.');
+    await win.locator('.topbar .secondary-btn').click();
+    await win.waitForSelector('.modal');
+    assert.match(await win.locator('.modal-head h2').innerText(), /cambió en Substack/);
+    assert.equal(state.drafts[103].draft_body.includes('Versión local para forzar'), false);
+    await win.getByRole('button', { name: 'Cancelar' }).click();
+    await win.waitForFunction(() => !document.querySelector('.modal'));
+    await win.locator('.topbar .secondary-btn').click();
+    await win.waitForSelector('.modal');
+    await win.getByRole('button', { name: 'Sobrescribir con la versión local' }).click();
+    await toastWith('Cambios guardados como borrador');
+    assert.equal(state.drafts[103].draft_body.includes('Versión local para forzar'), true);
+    await waitForArticleFile(
+      userData,
+      'Choque de slug',
+      (data) => data.remoteUpdatedAt === 'rev-e2e-2'
+    );
+
     // Eliminar artículo local y comprobar limpieza de su imagen huérfana
     assert.ok(fs.existsSync(path.join(userData, conflictImage.relPath)));
     assert.ok(fs.existsSync(path.join(userData, pixel.relPath)));

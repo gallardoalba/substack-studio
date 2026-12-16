@@ -73,7 +73,11 @@ function readCookiesFromDb(dbPath) {
     for (const suffix of ['', '-wal', '-shm']) {
       const source = dbPath + suffix;
       if (fs.existsSync(source)) {
-        fs.copyFileSync(source, path.join(tempDir, `cookies.sqlite${suffix}`));
+        const destination = path.join(tempDir, `cookies.sqlite${suffix}`);
+        fs.copyFileSync(source, destination);
+        try {
+          fs.chmodSync(destination, 0o600);
+        } catch {}
       }
     }
     db = new sqlite.DatabaseSync(path.join(tempDir, 'cookies.sqlite'));

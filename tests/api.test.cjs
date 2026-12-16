@@ -139,3 +139,18 @@ test('reintenta POST ante 429 respetando Retry-After', async () => {
     server.close();
   }
 });
+
+test('normalizePublicationUrl exige HTTPS fuera de loopback', () => {
+  assert.equal(api.normalizePublicationUrl('http://localhost:3000'), 'http://localhost:3000');
+  assert.equal(api.normalizePublicationUrl('http://127.0.0.1:3000'), 'http://127.0.0.1:3000');
+  assert.equal(api.normalizePublicationUrl('http://[::1]:3000'), 'http://[::1]:3000');
+  assert.throws(
+    () => api.normalizePublicationUrl('http://mi-publicacion.substack.com'),
+    /HTTPS/
+  );
+  assert.throws(
+    () => api.normalizePublicationUrl('https://usuario:clave@mi-publicacion.substack.com'),
+    /usuario ni contraseña/
+  );
+  assert.throws(() => api.normalizePublicationUrl('ftp://mi-publicacion.substack.com'), /URL/);
+});

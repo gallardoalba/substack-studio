@@ -53,15 +53,18 @@ function encryptSecret(value) {
   return null;
 }
 
-function decryptSecret(record, encKey, plainKey) {
+function readSecret(record, encKey, plainKey) {
   if (record[encKey]) {
     try {
-      return safeStorage.decryptString(Buffer.from(record[encKey], 'base64'));
+      return {
+        value: safeStorage.decryptString(Buffer.from(record[encKey], 'base64')),
+        failed: false
+      };
     } catch {
-      return '';
+      return { value: '', failed: true };
     }
   }
-  return String(record[plainKey] || '');
+  return { value: String(record[plainKey] || ''), failed: false };
 }
 
 function readRecord() {
@@ -75,61 +78,82 @@ function readRecord() {
 function load() {
   if (cache) return cache;
   const record = readRecord();
+  const cookie = readSecret(record, 'cookieEnc', 'cookie');
+  const deeplKey = readSecret(record, 'deeplKeyEnc', 'deeplKey');
+  const mastodonToken = readSecret(record, 'mastodonTokenEnc', 'mastodonToken');
+  const decryptFailed = new Set();
+  if (cookie.failed) decryptFailed.add('cookie');
+  if (deeplKey.failed) decryptFailed.add('deeplKey');
+  if (mastodonToken.failed) decryptFailed.add('mastodonToken');
   cache = {
     publicationUrl: String(record.publicationUrl || ''),
     publicationName: String(record.publicationName || ''),
     publicationId: record.publicationId ? Number(record.publicationId) : null,
     userId: record.userId ? Number(record.userId) : null,
-    cookie: decryptSecret(record, 'cookieEnc', 'cookie'),
-    deeplKey: decryptSecret(record, 'deeplKeyEnc', 'deeplKey'),
+    cookie: cookie.value,
+    deeplKey: deeplKey.value,
     mastodonInstanceUrl: String(record.mastodonInstanceUrl || ''),
-    mastodonToken: decryptSecret(record, 'mastodonTokenEnc', 'mastodonToken'),
+    mastodonToken: mastodonToken.value,
     mastodonAccountId: String(record.mastodonAccountId || ''),
     mastodonAcct: String(record.mastodonAcct || ''),
     mastodonDisplayName: String(record.mastodonDisplayName || ''),
-    mastodonAccountUrl: String(record.mastodonAccountUrl || '')
+    mastodonAccountUrl: String(record.mastodonAccountUrl || ''),
+    _decryptFailed: decryptFailed
   };
   return cache;
 }
 
-function persist(settings) {
+function persist(settings, options = {}) {
   const dir = app.getPath('userData');
   fs.mkdirSync(dir, { recursive: true });
+  const previous = readRecord();
+  const touchedSecrets = new Set(options.touchedSecrets || []);
+  const decryptFailed =
+    settings._decryptFailed instanceof Set ? settings._decryptFailed : new Set();
+  const nextDecryptFailed = new Set();
   const record = {
     publicationUrl: settings.publicationUrl || '',
     publicationName: settings.publicationName || '',
     publicationId: settings.publicationId || null,
     userId: settings.userId || null
   };
-  if (settings.cookie) {
-    const encrypted = encryptSecret(settings.cookie);
-    if (encrypted) record.cookieEnc = encrypted;
-    else record.cookie = settings.cookie;
-  }
-  if (settings.deeplKey) {
-    const encrypted = encryptSecret(settings.deeplKey);
-    if (encrypted) record.deeplKeyEnc = encrypted;
-    else record.deeplKey = settings.deeplKey;
-  }
+  const persistSecret = (key, encKey, plainKey) => {
+    const value = settings[key];
+    if (value) {
+      const encrypted = encryptSecret(value);
+      if (encrypted) record[encKey] = encrypted;
+      else record[plainKey] = value;
+      return;
+    }
+    if (!touchedSecrets.has(key) && decryptFailed.has(key)) {
+      if (previous[encKey]) record[encKey] = previous[encKey];
+      else if (previous[plainKey]) record[plainKey] = previous[plainKey];
+      nextDecryptFailed.add(key);
+    }
+  };
+  persistSecret('cookie', 'cookieEnc', 'cookie');
+  persistSecret('deeplKey', 'deeplKeyEnc', 'deeplKey');
   record.mastodonInstanceUrl = settings.mastodonInstanceUrl || '';
   record.mastodonAccountId = settings.mastodonAccountId || '';
   record.mastodonAcct = settings.mastodonAcct || '';
   record.mastodonDisplayName = settings.mastodonDisplayName || '';
   record.mastodonAccountUrl = settings.mastodonAccountUrl || '';
-  if (settings.mastodonToken) {
-    const encrypted = encryptSecret(settings.mastodonToken);
-    if (encrypted) record.mastodonTokenEnc = encrypted;
-    else record.mastodonToken = settings.mastodonToken;
-  }
+  persistSecret('mastodonToken', 'mastodonTokenEnc', 'mastodonToken');
   const target = settingsFile();
-  const temp = `${target}.${process.pid}.tmp`;
-  fs.writeFileSync(temp, JSON.stringify(record, null, 2), { mode: 0o600 });
+  const temp = `${target}.${process.pid}.${Math.random().toString(16).slice(2)}.tmp`;
+  const fd = fs.openSync(temp, 'w', 0o600);
+  try {
+    fs.writeFileSync(fd, JSON.stringify(record, null, 2));
+    try {
+      fs.fsyncSync(fd);
+    } catch {}
+  } finally {
+    fs.closeSync(fd);
+  }
   fs.renameSync(temp, target);
   try {
     fs.chmodSync(target, 0o600);
-  } catch {
-    // Best effort on filesystems without chmod.
-  }
+  } catch {}
   cache = {
     publicationUrl: record.publicationUrl,
     publicationName: record.publicationName,
@@ -142,13 +166,17 @@ function persist(settings) {
     mastodonAccountId: record.mastodonAccountId,
     mastodonAcct: record.mastodonAcct,
     mastodonDisplayName: record.mastodonDisplayName,
-    mastodonAccountUrl: record.mastodonAccountUrl
+    mastodonAccountUrl: record.mastodonAccountUrl,
+    _decryptFailed: nextDecryptFailed
   };
   return cache;
 }
 
 function patchSettings(changes) {
-  return persist({ ...load(), ...changes });
+  const touchedSecrets = ['cookie', 'deeplKey', 'mastodonToken'].filter((key) =>
+    Object.prototype.hasOwnProperty.call(changes, key)
+  );
+  return persist({ ...load(), ...changes }, { touchedSecrets });
 }
 
 function isConnected(settings) {
@@ -177,7 +205,9 @@ function publicSettings() {
     mastodonAccountUrl: settings.mastodonAccountUrl,
     mastodonTokenEncrypted: Boolean(settings.mastodonToken)
       ? Boolean(record.mastodonTokenEnc)
-      : false
+      : false,
+    decryptionFailed:
+      settings._decryptFailed instanceof Set && settings._decryptFailed.size > 0
   };
 }
 
