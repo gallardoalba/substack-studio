@@ -28,7 +28,17 @@ chmod +x substack-studio-0.9.4-x86_64.AppImage
 
 If FUSE 2 is missing, install `libfuse2`/`libfuse2t64`, run it with `--appimage-extract-and-run`, or use the `.deb` package.
 
-**Debian / Ubuntu**
+**Debian / Ubuntu (APT repository)**
+
+```bash
+sudo mkdir -p /etc/apt/keyrings
+curl -fsSL https://gallardoalba.github.io/substack-studio/pubkey.asc | sudo gpg --dearmor -o /etc/apt/keyrings/substack-studio.gpg
+echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/substack-studio.gpg] https://gallardoalba.github.io/substack-studio stable main" | sudo tee /etc/apt/sources.list.d/substack-studio.list
+sudo apt-get update
+sudo apt-get install substack-studio
+```
+
+**Debian / Ubuntu (local package)**
 
 ```bash
 sudo apt install ./substack-studio-0.9.4-amd64.deb
