@@ -1,6 +1,7 @@
+import { useDeferredValue } from 'react'
 import { FeatherIcon, MoonIcon, PlusIcon, SearchIcon, SettingsIcon, SunIcon, TrashIcon } from './Icons'
 import { formatRelative, STATUS_LABELS } from '../lib/utils'
-import { fingerprintArticle } from '../lib/fingerprint'
+import { matchesStoredFingerprint } from '../lib/fingerprint'
 
 export default function Sidebar({
   settings,
@@ -16,7 +17,8 @@ export default function Sidebar({
   theme,
   onToggleTheme
 }) {
-  const query = search.trim().toLowerCase()
+  const deferredSearch = useDeferredValue(search)
+  const query = deferredSearch.trim().toLowerCase()
   const visible = articles
     .map((item) => (item.id === activeId && currentArticle ? { ...item, ...currentArticle } : item))
     .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
@@ -95,7 +97,7 @@ export default function Sidebar({
           const hasLocalChanges = Boolean(
             status !== 'local' &&
               item.syncedFingerprint &&
-              fingerprintArticle(item) !== item.syncedFingerprint
+              !matchesStoredFingerprint(item, item.syncedFingerprint)
           )
           return (
             <div key={item.id} className={`article-item ${item.id === activeId ? 'active' : ''}`}>

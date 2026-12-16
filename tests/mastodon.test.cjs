@@ -320,3 +320,13 @@ test('distingue un 403 por scopes de un 403 por cuenta suspendida', async () => 
     suspendedServer.server.close();
   }
 });
+
+test('normalizeInstanceUrl exige HTTPS fuera de loopback', () => {
+  assert.equal(mastodon.normalizeInstanceUrl('http://localhost:3000'), 'http://localhost:3000');
+  assert.equal(mastodon.normalizeInstanceUrl('http://127.0.0.1:3000'), 'http://127.0.0.1:3000');
+  assert.throws(() => mastodon.normalizeInstanceUrl('http://freiburg.social'), /HTTPS/);
+  assert.throws(
+    () => mastodon.normalizeInstanceUrl('https://usuario:clave@freiburg.social'),
+    /usuario ni contraseña/
+  );
+});

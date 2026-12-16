@@ -29,12 +29,22 @@ class MastodonError extends Error {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function isLoopbackHostname(hostname) {
+  const host = String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  return (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host === '::1' ||
+    /^127(?:\.\d{1,3}){3}$/.test(host)
+  );
+}
+
 function normalizeInstanceUrl(input) {
   let value = String(input || '').trim();
   if (!value) {
     throw new MastodonError('Escribe la URL de tu servidor Mastodon.', { code: 'BAD_INSTANCE' });
   }
-  if (!/^https?:\/\//i.test(value)) value = `https://${value}`;
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) value = `https://${value}`;
   let parsed;
   try {
     parsed = new URL(value);
@@ -42,7 +52,18 @@ function normalizeInstanceUrl(input) {
     throw new MastodonError('La URL del servidor Mastodon no es válida.', { code: 'BAD_INSTANCE' });
   }
   if (!/^https?:$/.test(parsed.protocol) || !parsed.hostname) {
-    throw new MastodonError('La URL debe empezar por http:// o https://.', { code: 'BAD_INSTANCE' });
+    throw new MastodonError('La URL debe empezar por https://.', { code: 'BAD_INSTANCE' });
+  }
+  if (parsed.username || parsed.password) {
+    throw new MastodonError('La URL del servidor no debe incluir usuario ni contraseña.', {
+      code: 'BAD_INSTANCE'
+    });
+  }
+  if (parsed.protocol !== 'https:' && !isLoopbackHostname(parsed.hostname)) {
+    throw new MastodonError(
+      'Por seguridad, el servidor Mastodon debe usar HTTPS. Solo se permite HTTP en localhost/127.0.0.1.',
+      { code: 'BAD_INSTANCE' }
+    );
   }
   return parsed.origin;
 }
@@ -413,6 +434,7 @@ async function deleteMedia(settings, mediaId) {
 
 module.exports = {
   MastodonError,
+  isLoopbackHostname,
   normalizeInstanceUrl,
   normalizeToken,
   graphemeLength,

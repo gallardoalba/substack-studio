@@ -230,3 +230,34 @@ test('resuelve enlaces de referencia abreviados', async () => {
   const literal = await convertMarkdown('[sin-definicion]');
   assert.equal(literal.doc.content[0].content[0].text, '[sin-definicion]');
 });
+
+test('convierte imágenes en encabezados, listas y citas en bloques de imagen', async () => {
+  const markdown = [
+    '# Título ![Foto](https://cdn.test/h.png)',
+    '',
+    '- Elemento ![Lista](https://cdn.test/l.png)',
+    '',
+    '> Cita ![Cita](https://cdn.test/q.png)'
+  ].join('\n');
+  const { doc, warnings } = await convertMarkdown(markdown);
+  assert.equal(warnings.length, 0);
+  assert.equal(doc.content[0].type, 'heading');
+  assert.ok(!JSON.stringify(doc.content[0]).includes('!['));
+  assert.equal(doc.content[1].type, 'captionedImage');
+  assert.equal(doc.content[1].content[0].attrs.src, 'https://cdn.test/h.png');
+  const list = doc.content[2];
+  assert.equal(list.type, 'bullet_list');
+  assert.equal(list.content[0].content[1].type, 'captionedImage');
+  const quote = doc.content[3];
+  assert.equal(quote.type, 'blockquote');
+  assert.ok(!JSON.stringify(quote).includes('!['));
+  assert.equal(doc.content[4].type, 'captionedImage');
+  assert.equal(doc.content[4].content[0].attrs.src, 'https://cdn.test/q.png');
+});
+
+test('convierte imágenes de referencia en encabezados', async () => {
+  const { doc } = await convertMarkdown('# Título ![Foto][img]\n\n[img]: https://cdn.test/ref.png');
+  assert.equal(doc.content[0].type, 'heading');
+  assert.equal(doc.content[1].type, 'captionedImage');
+  assert.equal(doc.content[1].content[0].attrs.src, 'https://cdn.test/ref.png');
+});

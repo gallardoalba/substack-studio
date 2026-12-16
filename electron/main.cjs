@@ -42,6 +42,45 @@ if (!hasSingleInstanceLock) {
   app.quit();
 }
 
+function isAllowedLoginUrl(input, publicationUrl) {
+  let parsed;
+  try {
+    parsed = new URL(String(input || ''));
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+  if (parsed.protocol === 'http:' && !api.isLoopbackHostname(parsed.hostname)) return false;
+  const host = parsed.hostname.toLowerCase();
+  let publicationOrigin = '';
+  try {
+    publicationOrigin = new URL(publicationUrl).origin;
+  } catch {
+    publicationOrigin = '';
+  }
+  return (
+    host === 'substack.com' ||
+    host.endsWith('.substack.com') ||
+    host === 'google.com' ||
+    host.endsWith('.google.com') ||
+    host === 'apple.com' ||
+    host.endsWith('.apple.com') ||
+    (publicationOrigin && parsed.origin === publicationOrigin)
+  );
+}
+
+function lockDownSession(targetSession) {
+  if (!targetSession) return;
+  try {
+    targetSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+      callback(false);
+    });
+  } catch {}
+  try {
+    targetSession.setPermissionCheckHandler(() => false);
+  } catch {}
+}
+
 function mediaUrlFor(relPath) {
   return `substack-local://media/${String(relPath).split('/').map(encodeURIComponent).join('/')}`;
 }
@@ -99,9 +138,40 @@ function buildPublishedUrl(settingsForApi, isPublished, slug) {
   return isPublished && slug ? `${settingsForApi.publicationUrl}/p/${slug}` : '';
 }
 
+function publicationOrigin(settingsForApi) {
+  try {
+    return new URL(settingsForApi.publicationUrl).origin;
+  } catch {
+    return String(settingsForApi.publicationUrl || '');
+  }
+}
+
+function linkedPublicationOrigin(article) {
+  if (article && article.substackPublicationUrl) return String(article.substackPublicationUrl);
+  for (const candidate of [article && article.editUrl, article && article.publishedUrl]) {
+    if (!candidate) continue;
+    try {
+      return new URL(candidate).origin;
+    } catch {
+      // Probamos con la siguiente URL.
+    }
+  }
+  return '';
+}
+
+function remoteRevision(remote) {
+  if (!remote || typeof remote !== 'object') return '';
+  for (const key of ['draft_updated_at', 'updated_at', 'updatedAt', 'last_updated_at']) {
+    const value = remote[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return '';
+}
+
 async function recoverAfterFailure(settingsForApi, article, postId, coverUrl, error) {
   const partial = {
     substackId: postId,
+    substackPublicationUrl: publicationOrigin(settingsForApi),
     editUrl: `${settingsForApi.publicationUrl}/publish/post/${postId}`,
     coverUrl: coverUrl || ''
   };
@@ -120,6 +190,8 @@ async function recoverAfterFailure(settingsForApi, article, postId, coverUrl, er
     if (remote.slug) partial.slug = remote.slug;
     partial.publishedUrl = nowPublished ? buildPublishedUrl(settingsForApi, true, liveSlug) || article.publishedUrl || '' : '';
     partial.publishedAt = nowPublished ? remote.post_date || article.publishedAt || null : null;
+    const rev = remoteRevision(remote);
+    if (rev) partial.remoteUpdatedAt = rev;
   }
   if (error && (error.code === 'SLUG_CONFLICT' || (error.status === 400 && /slug/i.test(error.message || '')))) {
     partial.slugConflict = true;
@@ -135,9 +207,12 @@ async function recoverAfterFailure(settingsForApi, article, postId, coverUrl, er
 async function pushArticle(article, options = {}) {
   const publish = Boolean(options.publish);
   const sendEmail = Boolean(options.sendEmail);
+  const force = Boolean(options.force);
   const settingsForApi = settings.requireApiSettings();
   const mediaRoot = store.mediaRoot();
   const warnings = [];
+  const currentPublication = publicationOrigin(settingsForApi);
+  const linkedPublication = linkedPublicationOrigin(article);
 
   const uploadNamespace = String(settingsForApi.publicationId || settingsForApi.publicationUrl);
   const uploadCached = async (filePath) => {
@@ -179,6 +254,12 @@ async function pushArticle(article, options = {}) {
   };
 
   let postId = article.substackId ? Number(article.substackId) : null;
+  if (postId && linkedPublication && linkedPublication !== currentPublication) {
+    postId = null;
+    warnings.push(
+      'Este artículo estaba enlazado a otra publicación de Substack; se creará una entrada nueva en la publicación actual.'
+    );
+  }
   let created = false;
   let remoteBefore = null;
 
@@ -201,6 +282,7 @@ async function pushArticle(article, options = {}) {
       try {
         store.updateArticleFields(article.id, {
           substackId: postId,
+          substackPublicationUrl: currentPublication,
           editUrl: `${settingsForApi.publicationUrl}/publish/post/${postId}`,
           coverUrl: coverUrl || ''
         });
@@ -212,6 +294,13 @@ async function pushArticle(article, options = {}) {
         remoteBefore = await api.getDraft(settingsForApi, postId);
       } catch {
         remoteBefore = null;
+      }
+      const remoteRev = remoteRevision(remoteBefore);
+      if (!force && remoteRev && article.remoteUpdatedAt && String(article.remoteUpdatedAt) !== remoteRev) {
+        throw new api.SubstackError(
+          'La entrada cambió en Substack desde la última sincronización. Para no perder cambios remotos no se ha sobrescrito; puedes revisarla en Substack o forzar la sobrescritura con la versión local.',
+          { code: 'REMOTE_CONFLICT', status: 409 }
+        );
       }
       payload.cover_image = coverUrl || null;
       await api.updateDraft(settingsForApi, postId, payload);
@@ -297,8 +386,12 @@ async function pushArticle(article, options = {}) {
     if (!actualSlug) actualSlug = article.slug || slugResult.wanted;
 
     const now = new Date().toISOString();
+    const freshRevision = remoteRevision(fresh);
     const updates = {
       substackId: postId,
+      substackPublicationUrl: currentPublication,
+      remoteUpdatedAt:
+        freshRevision || remoteRevision(remoteBefore) || article.remoteUpdatedAt || '',
       status: nowPublished ? 'published' : 'draft',
       slug: actualSlug,
       coverUrl: coverUrl || '',
@@ -334,7 +427,7 @@ async function pushArticle(article, options = {}) {
 
     return { updates, warnings, created, postId, message, publishedNow };
   } catch (error) {
-    if (postId) {
+    if (postId && (!error || error.code !== 'REMOTE_CONFLICT')) {
       await recoverAfterFailure(settingsForApi, article, postId, coverUrl, error);
     }
     throw error;
@@ -537,7 +630,7 @@ async function publishMastodonStatus(payload = {}) {
   return { updates, status: posted };
 }
 
-const SUBSTACK_LOGIN_PARTITION = 'persist:substack-login';
+const SUBSTACK_LOGIN_PARTITION = 'substack-login';
 let substackLoginWindow = null;
 let substackLoginContext = null;
 
@@ -595,6 +688,7 @@ function openSubstackLogin(input) {
   }
 
   const loginSession = session.fromPartition(SUBSTACK_LOGIN_PARTITION);
+  lockDownSession(loginSession);
   const win = new BrowserWindow({
     width: 1000,
     height: 800,
@@ -732,28 +826,43 @@ function openSubstackLogin(input) {
   loginSession.cookies.on('changed', onCookieChanged);
 
   win.webContents.setWindowOpenHandler(({ url }) => {
+    if (isAllowedLoginUrl(url, publicationUrl)) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          parent: win,
+          autoHideMenuBar: true,
+          webPreferences: {
+            partition: SUBSTACK_LOGIN_PARTITION,
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true
+          }
+        }
+      };
+    }
     try {
       const parsed = new URL(url);
-      if (/^https?:$/.test(parsed.protocol)) {
-        return {
-          action: 'allow',
-          overrideBrowserWindowOptions: {
-            parent: win,
-            autoHideMenuBar: true,
-            webPreferences: {
-              partition: SUBSTACK_LOGIN_PARTITION,
-              contextIsolation: true,
-              nodeIntegration: false,
-              sandbox: true
-            }
-          }
-        };
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        shell.openExternal(parsed.toString()).catch(() => {});
       }
     } catch {
       // URL no válida: se deniega.
     }
     return { action: 'deny' };
   });
+  const guardLoginNavigation = (event, url) => {
+    if (isAllowedLoginUrl(url, publicationUrl)) return;
+    event.preventDefault();
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        shell.openExternal(parsed.toString()).catch(() => {});
+      }
+    } catch {}
+  };
+  win.webContents.on('will-navigate', guardLoginNavigation);
+  win.webContents.on('will-redirect', guardLoginNavigation);
   win.webContents.on('did-finish-load', scheduleCheck);
   win.webContents.on('did-navigate', scheduleCheck);
   win.webContents.on('did-navigate-in-page', scheduleCheck);
@@ -768,6 +877,11 @@ function openSubstackLogin(input) {
     loginSession.cookies.removeListener('changed', onCookieChanged);
     if (substackLoginContext === context) substackLoginContext = null;
     if (substackLoginWindow === win) substackLoginWindow = null;
+    loginSession
+      .clearStorageData({
+        storages: ['cookies', 'localstorage', 'indexdb', 'serviceworkers', 'cachestorage']
+      })
+      .catch(() => {});
     if (!context.succeeded) {
       sendSubstackLoginResult({
         ok: false,
@@ -788,11 +902,21 @@ async function refreshArticle(article) {
   if (!Number.isFinite(postId) || !postId) {
     throw new api.SubstackError('Este artículo todavía no existe en Substack.', { code: 'NO_REMOTE' });
   }
+  const currentPublication = publicationOrigin(settingsForApi);
+  const linkedPublication = linkedPublicationOrigin(article);
+  if (linkedPublication && linkedPublication !== currentPublication) {
+    throw new api.SubstackError(
+      'Este artículo está enlazado a otra publicación de Substack. Vuelve a conectar esa publicación para comprobar su estado.',
+      { code: 'PUBLICATION_MISMATCH' }
+    );
+  }
   const remote = await api.getDraft(settingsForApi, postId);
   const nowPublished = typeof remote.is_published === 'boolean' ? remote.is_published : false;
   const liveSlug = remote.slug || article.slug || '';
   const updates = {
     substackId: postId,
+    substackPublicationUrl: currentPublication,
+    remoteUpdatedAt: article.remoteUpdatedAt || remoteRevision(remote) || '',
     status: nowPublished ? 'published' : 'draft',
     slug: liveSlug,
     editUrl: `${settingsForApi.publicationUrl}/publish/post/${postId}`,
@@ -845,7 +969,10 @@ function registerIpc() {
 
   ipcMain.handle('settings:get', wrap(async () => settings.publicSettings()));
   ipcMain.handle('settings:connect', wrap(async (_event, payload) => settings.connect(payload || {})));
-  ipcMain.handle('settings:disconnect', wrap(async () => settings.disconnect()));
+  ipcMain.handle('settings:disconnect', wrap(async () => {
+    cancelSubstackLogin();
+    return settings.disconnect();
+  }));
   ipcMain.handle('settings:loginSubstack', wrap(async (_event, payload = {}) => openSubstackLogin(payload.publicationUrl)));
   ipcMain.handle('settings:cancelSubstackLogin', wrap(async () => cancelSubstackLogin()));
   ipcMain.handle('settings:checkSubstackLogin', wrap(async () => checkSubstackLoginNow()));
@@ -918,7 +1045,8 @@ function registerIpc() {
     }
     return pushArticle(payload.article, {
       publish: Boolean(payload.publish),
-      sendEmail: Boolean(payload.sendEmail)
+      sendEmail: Boolean(payload.sendEmail),
+      force: Boolean(payload.force)
     });
   }));
 
@@ -949,7 +1077,20 @@ function registerProtocol() {
         filePath = store.resolveMediaPath(rel);
       } else if (url.hostname === 'file') {
         const abs = url.searchParams.get('path');
-        if (abs && path.isAbsolute(abs)) filePath = abs;
+        if (abs && path.isAbsolute(abs)) {
+          try {
+            const assetsRoot = fs.realpathSync(store.assetsDir());
+            const candidate = fs.realpathSync(abs);
+            if (
+              candidate === assetsRoot ||
+              candidate.startsWith(assetsRoot + path.sep)
+            ) {
+              filePath = candidate;
+            }
+          } catch {
+            filePath = null;
+          }
+        }
       }
       const mime = filePath ? MIME_BY_EXT[path.extname(filePath).toLowerCase()] : null;
       if (!filePath || !mime || !fileExists(filePath)) {
@@ -1021,7 +1162,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       spellcheck: true
     }
   });
@@ -1096,6 +1237,7 @@ if (hasSingleInstanceLock) {
   });
 
   app.whenReady().then(() => {
+    lockDownSession(session.defaultSession);
     registerProtocol();
     registerIpc();
     buildMenu();

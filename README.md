@@ -13,7 +13,8 @@ A desktop writing app for Substack on Linux. Write in Markdown, save drafts, and
 - Save drafts, publish posts, update live articles, or send by email.
 - DeepL translation that preserves formatting, links, code, and images.
 - Mastodon sharing with visibility, content warnings, links, and covers.
-- Local autosave, backups, light/dark themes, and keyboard shortcuts.
+- Local autosave, atomic writes, per-article backups, light/dark themes, and keyboard shortcuts.
+- Sync safeguards: detects remote edits before overwriting, warns when a draft belongs to another publication, and keeps backups separately for each article.
 
 ## Installation
 
@@ -22,8 +23,8 @@ Download the AppImage or `.deb` package from the [Releases](https://github.com/g
 **AppImage**
 
 ```bash
-chmod +x substack-studio-0.9.4-x86_64.AppImage
-./substack-studio-0.9.4-x86_64.AppImage
+chmod +x substack-studio-0.9.5-x86_64.AppImage
+./substack-studio-0.9.5-x86_64.AppImage
 ```
 
 If FUSE 2 is missing, install `libfuse2`/`libfuse2t64`, run it with `--appimage-extract-and-run`, or use the `.deb` package.
@@ -41,7 +42,7 @@ sudo apt-get install substack-studio
 **Debian / Ubuntu (local package)**
 
 ```bash
-sudo apt install ./substack-studio-0.9.4-amd64.deb
+sudo apt install ./substack-studio-0.9.5-amd64.deb
 substack-studio
 ```
 
@@ -84,9 +85,19 @@ Everything is stored locally in `~/.config/Substack Studio/`:
 
 The local article is the source of truth. Nothing is sent to Substack until you save, publish, or update it. Credentials stay in the main process and are never exposed to the interface.
 
+Security and privacy:
+
+- Publication and Mastodon URLs must use HTTPS; plain HTTP is only accepted for `localhost`/`127.0.0.1` during development and tests.
+- The Substack login window uses an in-memory, isolated session that is cleared when it closes. Renderer sandboxing and session permissions are locked down.
+- Local images are served through a restricted `substack-local://` protocol that only reads files inside `assets/`.
+- Secrets are encrypted with the operating system keychain when available (file permissions `0600` otherwise). If a stored secret cannot be decrypted, it is preserved until you explicitly replace or remove it.
+- Backups retain the latest 30 copies per article. Slug warnings, remote conflict dialogs, and toast notifications surface destructive or ambiguous operations before they happen.
+
 ## Good to know
 
 - Substack has no public publishing API; if its internal endpoints change, some operations may stop working until the app is updated.
+- If an entry changed in Substack since the last sync, saving stops with a conflict dialog. Review it in Substack or explicitly overwrite it from the app.
+- If you connect another Substack publication, drafts linked to the previous publication are not overwritten; saving creates a new draft in the current publication.
 - Tables are published as code blocks, and raw HTML is skipped with a warning.
 - Updating a published post rebuilds its body from Markdown, replacing native blocks added in the web editor.
 - Autosave is local only. Use **Save draft**, **Publish**, or **Update published** to sync.
@@ -107,6 +118,8 @@ npm run dist        # Build AppImage and .deb into release/
 ```
 
 On a machine without a display, run the e2e tests with `xvfb-run -a npm run test:e2e`.
+
+CI runs unit tests, a production-dependency audit, the renderer build, and the end-to-end suite (`.github/workflows/ci.yml`). Markdown conversion supports images inside headings, lists, and block quotes; sanitized external links and images include `noopener`/`no-referrer` protections.
 
 ## License
 

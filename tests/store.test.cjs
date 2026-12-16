@@ -132,3 +132,18 @@ test('cachea URLs de imágenes por hash y namespace', () => {
   assert.notEqual(hash1, hash2);
   assert.equal(store.getCachedImageUrlByKey(`pub1:${hash2}`), null);
 });
+
+
+test('conserva hasta 30 copias por artículo sin borrar las de otros', () => {
+  const a = makeArticle({ id: 'article-backup-a001', rev: 1 });
+  const b = makeArticle({ id: 'article-backup-b001', rev: 1 });
+  for (let index = 0; index < 35; index += 1) {
+    store.saveBackup({ ...a, markdown: `Versión ${index}` });
+  }
+  for (let index = 0; index < 5; index += 1) {
+    store.saveBackup({ ...b, markdown: `Otra ${index}` });
+  }
+  const files = fs.readdirSync(path.join(tmp, 'backups'));
+  assert.equal(files.filter((name) => name.startsWith('article-backup-a001-')).length, 30);
+  assert.equal(files.filter((name) => name.startsWith('article-backup-b001-')).length, 5);
+});

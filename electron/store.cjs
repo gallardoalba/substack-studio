@@ -37,6 +37,32 @@ function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
 }
 
+function writeFileAtomicSync(target, data, options = {}) {
+  const temp = `${target}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`;
+  const mode = options.mode ?? 0o600;
+  const fd = fs.openSync(temp, 'w', mode);
+  try {
+    fs.writeFileSync(fd, data);
+    try {
+      fs.fsyncSync(fd);
+    } catch {}
+  } finally {
+    fs.closeSync(fd);
+  }
+  fs.renameSync(temp, target);
+  try {
+    const dirFd = fs.openSync(path.dirname(target), 'r');
+    try {
+      fs.fsyncSync(dirFd);
+    } finally {
+      fs.closeSync(dirFd);
+    }
+  } catch {}
+  try {
+    fs.chmodSync(target, mode);
+  } catch {}
+}
+
 function assertId(id) {
   if (typeof id !== 'string' || !/^[a-zA-Z0-9-]{4,80}$/.test(id)) {
     throw new Error('Identificador de artículo no válido.');
@@ -69,14 +95,14 @@ function writeArticle(article) {
   assertId(article.id);
   ensureDir(articlesDir());
   const target = articleFile(article.id);
-  const temp = `${target}.${process.pid}.tmp`;
-  fs.writeFileSync(temp, JSON.stringify(article, null, 2), { mode: 0o600 });
-  fs.renameSync(temp, target);
+  writeFileAtomicSync(target, JSON.stringify(article, null, 2), { mode: 0o600 });
   return article;
 }
 
 const SYNC_FIELDS = [
   'substackId',
+  'substackPublicationUrl',
+  'remoteUpdatedAt',
   'status',
   'editUrl',
   'publishedUrl',
@@ -243,20 +269,20 @@ function setCachedImageUrlByKey(key, url) {
       for (const [oldKey] of entries.slice(0, entries.length - 500)) delete cache[oldKey];
     }
     const target = imageCacheFile();
-    const temp = `${target}.${process.pid}.tmp`;
-    fs.writeFileSync(temp, JSON.stringify(cache, null, 2), { mode: 0o600 });
-    fs.renameSync(temp, target);
+    writeFileAtomicSync(target, JSON.stringify(cache, null, 2), { mode: 0o600 });
   } catch {
     // La caché de URLs es una optimización best-effort.
   }
 }
 
-function pruneOldBackups(keep = 30) {
+function pruneOldBackups(articleId, keep = 30) {
   const dir = backupsDir();
   if (!fs.existsSync(dir)) return;
+  const safeId = String(articleId || '').replace(/[^a-zA-Z0-9-]/g, '-');
+  const prefix = safeId ? `${safeId}-` : '';
   const files = fs
     .readdirSync(dir)
-    .filter((name) => name.endsWith('.json'))
+    .filter((name) => name.endsWith('.json') && (!prefix || name.startsWith(prefix)))
     .map((name) => {
       const full = path.join(dir, name);
       let mtime = 0;
@@ -319,14 +345,14 @@ function saveBackup(article) {
   const now = new Date();
   const stamp = now.toISOString().replace(/[:.]/g, '-');
   const safeId = String(article.id || 'articulo').replace(/[^a-zA-Z0-9-]/g, '-');
-  const fileName = `${safeId}-${stamp}.json`;
+  const fileName = `${safeId}-${stamp}-${crypto.randomBytes(2).toString('hex')}.json`;
   const fullPath = path.join(dir, fileName);
-  fs.writeFileSync(
+  writeFileAtomicSync(
     fullPath,
     JSON.stringify({ backedUpAt: now.toISOString(), article }, null, 2),
     { mode: 0o600 }
   );
-  pruneOldBackups(30);
+  pruneOldBackups(safeId, 30);
   return { fileName, backedUpAt: now.toISOString() };
 }
 

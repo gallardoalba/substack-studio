@@ -23,6 +23,8 @@ const INLINE_RE =
 
 const LINK_PARTS = /^\[([^\]]*)\]\(((?:[^()\s]|\([^()\s]*\))+)\)$/;
 const REF_LINK_PARTS = /^\[([^\]]*)\]\[([^\]]*)\]$/;
+const IMAGE_PARTS = /^!\[([^\]]*)\]\(((?:[^()]|\([^()]*\))+)\)$/;
+const REF_IMAGE_PARTS = /^!\[([^\]]*)\]\[([^\]]*)\]$/;
 const IMAGE_LINE = /^!\[([^\]]*)\]\(((?:[^()]|\([^()]*\))+)\)\s*$/;
 const IMAGE_LINE_REF = /^!\[([^\]]*)\]\[([^\]]*)\]\s*$/;
 const IMAGE_ANY = /!\[([^\]]*)\]\(((?:[^()]|\([^()]*\))+)\)|!\[([^\]]*)\]\[([^\]]*)\]/g;
@@ -115,6 +117,39 @@ function parseInline(text, marks = [], references = {}) {
     nodes.push(textNode(source.slice(position), marks));
   }
   return nodes.length ? nodes : [textNode(source, marks)];
+}
+
+function extractInlineImages(text, references = {}) {
+  const source = String(text ?? '');
+  const refs = references || {};
+  const images = [];
+  let rebuilt = '';
+  let position = 0;
+  for (const match of source.matchAll(INLINE_RE)) {
+    const groups = match.groups || {};
+    let alt = '';
+    let src = '';
+    if (groups.img) {
+      const parts = IMAGE_PARTS.exec(groups.img);
+      if (!parts) continue;
+      alt = parts[1];
+      src = parts[2];
+    } else if (groups.refimg) {
+      const parts = REF_IMAGE_PARTS.exec(groups.refimg);
+      if (!parts) continue;
+      alt = parts[1];
+      src = refs[normalizeRef(parts[2] || alt)];
+      if (!src) continue;
+    } else {
+      continue;
+    }
+    rebuilt += source.slice(position, match.index);
+    if (rebuilt && !/\s$/.test(rebuilt)) rebuilt += ' ';
+    position = match.index + match[0].length;
+    images.push({ alt, src });
+  }
+  rebuilt += source.slice(position);
+  return { text: rebuilt.trim(), images };
 }
 
 function captionedImage(url, alt = '', references = {}) {
@@ -342,11 +377,18 @@ async function convertMarkdown(markdown, options = {}) {
 
     const heading = HEADING.exec(line);
     if (heading) {
-      content.push({
-        type: 'heading',
-        attrs: { level: Math.min(heading[1].length, 3) },
-        content: parseInline(heading[2], [], references)
-      });
+      const extracted = extractInlineImages(heading[2], references);
+      if (extracted.text.trim()) {
+        content.push({
+          type: 'heading',
+          attrs: { level: Math.min(heading[1].length, 3) },
+          content: parseInline(extracted.text, [], references)
+        });
+      }
+      for (const image of extracted.images) {
+        const node = await imageNode(image.alt, image.src, references);
+        if (node) content.push(node);
+      }
       index += 1;
       continue;
     }
@@ -394,10 +436,17 @@ async function convertMarkdown(markdown, options = {}) {
         quoted.push(lines[index].trim().replace(/^>\s?/, ''));
         index += 1;
       }
-      content.push({
-        type: 'blockquote',
-        content: [{ type: 'paragraph', content: parseInline(quoted.join(' '), [], references) }]
-      });
+      const extracted = extractInlineImages(quoted.join(' '), references);
+      if (extracted.text.trim()) {
+        content.push({
+          type: 'blockquote',
+          content: [{ type: 'paragraph', content: parseInline(extracted.text, [], references) }]
+        });
+      }
+      for (const image of extracted.images) {
+        const node = await imageNode(image.alt, image.src, references);
+        if (node) content.push(node);
+      }
       continue;
     }
 
@@ -415,10 +464,19 @@ async function convertMarkdown(markdown, options = {}) {
         const itemMatch = marker.exec(current);
         if (!itemMatch) break;
         const itemText = current.replace(marker, '');
-        items.push({
-          type: 'list_item',
-          content: [{ type: 'paragraph', content: parseInline(itemText, [], references) }]
-        });
+        const extracted = extractInlineImages(itemText, references);
+        const itemContent = [];
+        if (extracted.text.trim() || !extracted.images.length) {
+          itemContent.push({
+            type: 'paragraph',
+            content: parseInline(extracted.text, [], references)
+          });
+        }
+        for (const image of extracted.images) {
+          const node = await imageNode(image.alt, image.src, references);
+          if (node) itemContent.push(node);
+        }
+        items.push({ type: 'list_item', content: itemContent });
         index += 1;
       }
       const list = {

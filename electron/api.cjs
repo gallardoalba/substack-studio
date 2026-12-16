@@ -42,12 +42,22 @@ function retryDelayMs(response, attempt) {
   return 1000 * attempt;
 }
 
+function isLoopbackHostname(hostname) {
+  const host = String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  return (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host === '::1' ||
+    /^127(?:\.\d{1,3}){3}$/.test(host)
+  );
+}
+
 function normalizePublicationUrl(input) {
   let value = String(input || '').trim();
   if (!value) {
     throw new SubstackError('Escribe la URL de tu publicación de Substack.', { code: 'BAD_URL' });
   }
-  if (!/^https?:\/\//i.test(value)) value = `https://${value}`;
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) value = `https://${value}`;
   let parsed;
   try {
     parsed = new URL(value);
@@ -55,7 +65,18 @@ function normalizePublicationUrl(input) {
     throw new SubstackError('La URL de la publicación no es válida.', { code: 'BAD_URL' });
   }
   if (!/^https?:$/.test(parsed.protocol)) {
-    throw new SubstackError('La URL debe empezar por http:// o https://.', { code: 'BAD_URL' });
+    throw new SubstackError('La URL debe empezar por https://.', { code: 'BAD_URL' });
+  }
+  if (parsed.username || parsed.password) {
+    throw new SubstackError('La URL de la publicación no debe incluir usuario ni contraseña.', {
+      code: 'BAD_URL'
+    });
+  }
+  if (parsed.protocol !== 'https:' && !isLoopbackHostname(parsed.hostname)) {
+    throw new SubstackError(
+      'Por seguridad, la publicación debe usar HTTPS. Solo se permite HTTP en localhost/127.0.0.1.',
+      { code: 'BAD_URL' }
+    );
   }
   return parsed.origin;
 }
@@ -254,6 +275,7 @@ async function uploadImage(settings, filePath) {
 
 module.exports = {
   SubstackError,
+  isLoopbackHostname,
   normalizePublicationUrl,
   normalizeCookie,
   request,

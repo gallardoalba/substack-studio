@@ -329,6 +329,13 @@ export default function SettingsModal({
         )
       }
     >
+      {settings?.decryptionFailed ? (
+        <div className="settings-warning" role="alert">
+          No se pudieron descifrar algunos secretos guardados con el llavero del sistema. Vuelve a
+          introducir la cookie, la clave de DeepL o el token de Mastodon que necesites; los demás
+          secretos no se borrarán.
+        </div>
+      ) : null}
       <div className="settings-tabs" role="tablist" aria-label="Servicios">
         {[
           { id: 'substack', label: 'Substack', connected: Boolean(settings?.connected) },
