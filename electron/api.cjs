@@ -135,7 +135,22 @@ async function request(settings, method, apiPath, body) {
       );
     }
 
-    const text = await response.text();
+    let text = '';
+    try {
+      text = await response.text();
+    } catch {
+      if (!isPost && attempt < 2) {
+        attempt += 1;
+        await sleep(700 * attempt);
+        continue;
+      }
+      throw new SubstackError(
+        isPost
+          ? 'No se pudo completar la operación con Substack. No se reintentó automáticamente para evitar duplicados; comprueba tu conexión y vuelve a intentarlo.'
+          : 'No se pudo conectar con Substack. Comprueba tu conexión a internet.',
+        { code: 'NETWORK' }
+      );
+    }
     let data = null;
     if (text.trim()) {
       try {
@@ -242,7 +257,13 @@ const MAX_IMAGE_UPLOAD_BYTES = 25 * 1024 * 1024;
 
 async function uploadImage(settings, filePath) {
   const ext = path.extname(filePath).toLowerCase();
-  const mime = MIME_BY_EXT[ext] || 'image/png';
+  const mime = MIME_BY_EXT[ext];
+  if (!mime) {
+    throw new SubstackError(
+      `Formato de imagen no admitido: ${path.basename(filePath)}. Usa PNG, JPG, GIF, WEBP, AVIF, SVG o BMP.`,
+      { code: 'IMAGE_TYPE' }
+    );
+  }
   let stat = null;
   try {
     stat = await fs.promises.stat(filePath);

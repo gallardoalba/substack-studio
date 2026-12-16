@@ -841,6 +841,13 @@ async function main() {
       (data) => data.remoteUpdatedAt === 'rev-e2e-1'
     );
     state.drafts[103].draft_updated_at = 'rev-e2e-2';
+    await win.getByRole('button', { name: /Comprobar estado en Substack/ }).click();
+    await waitForArticleFile(
+      userData,
+      'Choque de slug',
+      (data) => data.remoteUpdatedAt === 'rev-e2e-2'
+    );
+    state.drafts[103].draft_updated_at = 'rev-e2e-3';
     await win.locator('.markdown-input').fill('# Choque\n\nVersión local para forzar.');
     await win.locator('.topbar .secondary-btn').click();
     await win.waitForSelector('.modal');
@@ -856,7 +863,7 @@ async function main() {
     await waitForArticleFile(
       userData,
       'Choque de slug',
-      (data) => data.remoteUpdatedAt === 'rev-e2e-2'
+      (data) => data.remoteUpdatedAt === 'rev-e2e-3'
     );
 
     // Eliminar artículo local y comprobar limpieza de su imagen huérfana

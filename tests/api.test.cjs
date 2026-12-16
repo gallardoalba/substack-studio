@@ -154,3 +154,34 @@ test('normalizePublicationUrl exige HTTPS fuera de loopback', () => {
   );
   assert.throws(() => api.normalizePublicationUrl('ftp://mi-publicacion.substack.com'), /URL/);
 });
+
+test('uploadImage rechaza extensiones no admitidas antes de leer el archivo', async () => {
+  await assert.rejects(
+    () => api.uploadImage({ publicationUrl: 'https://example.substack.com', cookie: 's%3Atest' }, '/tmp/nota.txt'),
+    (error) =>
+      error.code === 'IMAGE_TYPE' &&
+      /Formato de imagen no admitido/.test(error.message) &&
+      /nota\.txt/.test(error.message)
+  );
+});
+
+test('un fallo al leer el cuerpo de un POST se convierte en error NETWORK sin reintentar', async () => {
+  let calls = 0;
+  const { server, base } = await withServer((req, res) => {
+    calls += 1;
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': '100' });
+    res.write('{"id":');
+    res.destroy();
+  });
+  try {
+    await assert.rejects(
+      () => api.createDraft({ publicationUrl: base, cookie: 's%3Atest' }, { draft_title: 'Hola' }),
+      (error) =>
+        error.code === 'NETWORK' &&
+        /No se pudo completar la operación con Substack/.test(error.message)
+    );
+    assert.equal(calls, 1);
+  } finally {
+    server.close();
+  }
+});

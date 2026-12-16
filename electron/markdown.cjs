@@ -28,6 +28,7 @@ const REF_IMAGE_PARTS = /^!\[([^\]]*)\]\[([^\]]*)\]$/;
 const IMAGE_LINE = /^!\[([^\]]*)\]\(((?:[^()]|\([^()]*\))+)\)\s*$/;
 const IMAGE_LINE_REF = /^!\[([^\]]*)\]\[([^\]]*)\]\s*$/;
 const IMAGE_ANY = /!\[([^\]]*)\]\(((?:[^()]|\([^()]*\))+)\)|!\[([^\]]*)\]\[([^\]]*)\]/g;
+const INLINE_CODE = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g;
 const REF_DEF = /^ {0,3}\[([^\]]+)\]:\s*(?:<([^>]+)>|(\S+))(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*$/;
 const HEADING = /^(#{1,6})\s+(.*)$/;
 const RULE = /^(-{3,}|\*{3,}|_{3,})$/;
@@ -203,7 +204,8 @@ function buildWarnings(report) {
 }
 
 async function convertMarkdown(markdown, options = {}) {
-  const baseDir = options.baseDir || process.cwd();
+  const baseDir = path.resolve(options.baseDir || process.cwd());
+  const allowedRoot = path.resolve(options.allowedRoot || baseDir);
   const upload = options.upload || null;
   const report = {
     uploaded: [],
@@ -230,9 +232,26 @@ async function convertMarkdown(markdown, options = {}) {
       local = source;
     }
     const resolved = path.isAbsolute(local) ? local : path.resolve(baseDir, local);
+    let realPath = null;
+    let rootPath = null;
+    try {
+      realPath = fs.realpathSync(resolved);
+      rootPath = fs.realpathSync(allowedRoot);
+    } catch {
+      realPath = null;
+      rootPath = null;
+    }
+    if (!realPath || !rootPath) {
+      report.missingImages.push(source);
+      return null;
+    }
+    if (realPath !== rootPath && !realPath.startsWith(rootPath + path.sep)) {
+      report.missingImages.push(source);
+      return null;
+    }
     let stat = null;
     try {
-      stat = fs.statSync(resolved);
+      stat = fs.statSync(realPath);
     } catch {
       stat = null;
     }
@@ -244,17 +263,13 @@ async function convertMarkdown(markdown, options = {}) {
       report.missingImages.push(source);
       return null;
     }
-    const url = await upload(resolved);
-    report.uploaded.push(path.basename(resolved));
+    const url = await upload(realPath);
+    report.uploaded.push(path.basename(realPath));
     return captionedImage(url, alt, references);
   }
 
   async function paragraphNodes(rawText, references = {}) {
     const nodes = [];
-    let cursor = 0;
-    const text = rawText;
-    IMAGE_ANY.lastIndex = 0;
-    let match;
     let pendingText = '';
 
     const flushText = () => {
@@ -263,30 +278,50 @@ async function convertMarkdown(markdown, options = {}) {
       pendingText = '';
     };
 
-    while ((match = IMAGE_ANY.exec(text)) !== null) {
-      pendingText += text.slice(cursor, match.index);
-      let alt;
-      let src;
-      if (match[3] !== undefined) {
-        alt = match[3];
-        const ref = normalizeRef(match[4] || alt);
-        src = references[ref];
-        if (!src) {
-          pendingText += match[0];
-          cursor = match.index + match[0].length;
-          continue;
-        }
-      } else {
-        alt = match[1];
-        src = match[2];
+    const processSegment = async (segment, isCode) => {
+      if (isCode) {
+        pendingText += segment;
+        return;
       }
-      const hasTextBefore = pendingText.trim().length > 0;
-      if (hasTextBefore) flushText();
-      const node = await imageNode(alt, src, references);
-      if (node) nodes.push(node);
-      cursor = match.index + match[0].length;
+      let cursor = 0;
+      IMAGE_ANY.lastIndex = 0;
+      let match;
+      while ((match = IMAGE_ANY.exec(segment)) !== null) {
+        pendingText += segment.slice(cursor, match.index);
+        let alt;
+        let src;
+        if (match[3] !== undefined) {
+          alt = match[3];
+          const ref = normalizeRef(match[4] || alt);
+          src = references[ref];
+          if (!src) {
+            pendingText += match[0];
+            cursor = match.index + match[0].length;
+            continue;
+          }
+        } else {
+          alt = match[1];
+          src = match[2];
+        }
+        const hasTextBefore = pendingText.trim().length > 0;
+        if (hasTextBefore) flushText();
+        const node = await imageNode(alt, src, references);
+        if (node) nodes.push(node);
+        cursor = match.index + match[0].length;
+      }
+      pendingText += segment.slice(cursor);
+    };
+
+    let last = 0;
+    const codePattern = new RegExp(INLINE_CODE.source, 'g');
+    for (const codeMatch of rawText.matchAll(codePattern)) {
+      if (codeMatch.index > last) {
+        await processSegment(rawText.slice(last, codeMatch.index), false);
+      }
+      await processSegment(codeMatch[0], true);
+      last = codeMatch.index + codeMatch[0].length;
     }
-    pendingText += text.slice(cursor);
+    if (last < rawText.length) await processSegment(rawText.slice(last), false);
     flushText();
     return nodes;
   }

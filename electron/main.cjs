@@ -85,16 +85,29 @@ function mediaUrlFor(relPath) {
   return `substack-local://media/${String(relPath).split('/').map(encodeURIComponent).join('/')}`;
 }
 
-function resolveLocalRef(baseDir, reference) {
+function resolveAssetRef(reference) {
   let value = String(reference || '').trim();
   if (!value) return null;
-  if (/^https?:\/\//i.test(value)) return null;
   try {
     value = decodeURIComponent(value.replace(/^file:\/\//i, ''));
   } catch {
     // Keep the raw value.
   }
-  return path.isAbsolute(value) ? value : path.resolve(baseDir, value);
+  const candidate = path.resolve(store.mediaRoot(), value);
+  const assetsRoot = path.resolve(store.assetsDir());
+  if (candidate !== assetsRoot && !candidate.startsWith(assetsRoot + path.sep)) {
+    return null;
+  }
+  try {
+    const realRoot = fs.realpathSync(assetsRoot);
+    const realCandidate = fs.realpathSync(candidate);
+    if (realCandidate !== realRoot && !realCandidate.startsWith(realRoot + path.sep)) {
+      return null;
+    }
+    return realCandidate;
+  } catch {
+    return null;
+  }
 }
 
 function fileExists(filePath) {
@@ -227,6 +240,7 @@ async function pushArticle(article, options = {}) {
 
   const { doc, warnings: conversionWarnings } = await convertMarkdown(article.markdown || '', {
     baseDir: mediaRoot,
+    allowedRoot: store.assetsDir(),
     upload: uploadCached
   });
   warnings.push(...conversionWarnings);
@@ -234,7 +248,7 @@ async function pushArticle(article, options = {}) {
   let coverUrl = article.coverUrl || null;
   if (article.coverPath) {
     if (!coverUrl) {
-      const coverFile = resolveLocalRef(mediaRoot, article.coverPath);
+      const coverFile = resolveAssetRef(article.coverPath);
       if (fileExists(coverFile)) {
         coverUrl = await uploadCached(coverFile);
       } else {
@@ -319,18 +333,23 @@ async function pushArticle(article, options = {}) {
       );
     }
 
-    let wasPublished = Boolean(
-      (remoteBefore && remoteBefore.is_published) ||
-        article.status === 'published' ||
-        article.publishedAt
-    );
+    const remoteBeforePublished =
+      remoteBefore && typeof remoteBefore.is_published === 'boolean'
+        ? remoteBefore.is_published
+        : null;
+    let wasPublished =
+      remoteBeforePublished !== null
+        ? remoteBeforePublished
+        : Boolean(article.status === 'published' || article.publishedAt);
 
-    if (!wasPublished && publish && !created && !remoteBefore && postId) {
+    if (publish && !created && !remoteBefore && postId) {
       // No pudimos leer el estado remoto antes de actualizar: comprobamos de nuevo
       // antes de publicar para no enviar un email duplicado a los suscriptores.
       try {
         const check = await api.getDraft(settingsForApi, postId);
-        wasPublished = Boolean(check && check.is_published);
+        if (check && typeof check.is_published === 'boolean') {
+          wasPublished = check.is_published;
+        }
       } catch {
         if (sendEmail) {
           throw new api.SubstackError(
@@ -584,7 +603,7 @@ async function publishMastodonStatus(payload = {}) {
 
   let media = null;
   if (coverPath) {
-    const filePath = path.isAbsolute(coverPath) ? coverPath : store.resolveMediaPath(coverPath);
+    const filePath = resolveAssetRef(coverPath);
     if (!filePath) {
       throw new mastodon.MastodonError('No se encontró la imagen de portada para Mastodon.', {
         code: 'IMAGE_NOT_FOUND'
@@ -916,7 +935,7 @@ async function refreshArticle(article) {
   const updates = {
     substackId: postId,
     substackPublicationUrl: currentPublication,
-    remoteUpdatedAt: article.remoteUpdatedAt || remoteRevision(remote) || '',
+    remoteUpdatedAt: remoteRevision(remote) || article.remoteUpdatedAt || '',
     status: nowPublished ? 'published' : 'draft',
     slug: liveSlug,
     editUrl: `${settingsForApi.publicationUrl}/publish/post/${postId}`,
@@ -1074,7 +1093,7 @@ function registerProtocol() {
       let filePath = null;
       if (url.hostname === 'media') {
         const rel = decodeURIComponent(url.pathname).replace(/^\/+/, '');
-        filePath = store.resolveMediaPath(rel);
+        filePath = resolveAssetRef(rel);
       } else if (url.hostname === 'file') {
         const abs = url.searchParams.get('path');
         if (abs && path.isAbsolute(abs)) {
@@ -1128,7 +1147,9 @@ function buildMenu() {
       label: 'Ver',
       submenu: [
         { role: 'reload', label: 'Recargar' },
-        { role: 'toggleDevTools', label: 'Herramientas de desarrollo' },
+        ...(isDev || process.env.SUBSTACK_STUDIO_DEVTOOLS === '1'
+          ? [{ role: 'toggleDevTools', label: 'Herramientas de desarrollo' }]
+          : []),
         { type: 'separator' },
         { role: 'resetZoom', label: 'Tamaño real' },
         { role: 'zoomIn', label: 'Acercar' },
