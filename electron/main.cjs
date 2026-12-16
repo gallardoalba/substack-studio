@@ -1026,7 +1026,10 @@ function createWindow() {
     }
   });
 
-  mainWindow.once('ready-to-show', () => mainWindow.show());
+  mainWindow.once('ready-to-show', () => {
+    mainWindow.maximize();
+    mainWindow.show();
+  });
 
   if (isDev) {
     mainWindow.loadURL('http://127.0.0.1:5173');

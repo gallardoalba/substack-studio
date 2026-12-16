@@ -1,7 +1,7 @@
 {
   "name": "substack-studio",
   "productName": "Substack Studio",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "description": "Aplicación de escritorio para escribir, guardar borradores y publicar en Substack desde Linux",
   "main": "electron/main.cjs",
   "author": {

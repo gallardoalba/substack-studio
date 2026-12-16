@@ -22,8 +22,8 @@ Download the AppImage or `.deb` package from the [Releases](https://github.com/g
 **AppImage**
 
 ```bash
-chmod +x substack-studio-0.9.3-x86_64.AppImage
-./substack-studio-0.9.3-x86_64.AppImage
+chmod +x substack-studio-0.9.4-x86_64.AppImage
+./substack-studio-0.9.4-x86_64.AppImage
 ```
 
 If FUSE 2 is missing, install `libfuse2`/`libfuse2t64`, run it with `--appimage-extract-and-run`, or use the `.deb` package.
@@ -31,7 +31,7 @@ If FUSE 2 is missing, install `libfuse2`/`libfuse2t64`, run it with `--appimage-
 **Debian / Ubuntu**
 
 ```bash
-sudo apt install ./substack-studio-0.9.3-amd64.deb
+sudo apt install ./substack-studio-0.9.4-amd64.deb
 substack-studio
 ```
 
