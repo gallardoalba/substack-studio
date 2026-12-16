@@ -2,7 +2,7 @@
 
 A desktop writing app for Substack on Linux. Write in Markdown, save drafts, and publish to your newsletter without opening a browser.
 
-![Substack Studio screenshot](docs/screenshot.png)
+![Substack Studio screenshot](docs/screenshot-light.png)
 
 > Unofficial, independent project. Not affiliated with or endorsed by Substack, DeepL, or Mastodon.
 
