@@ -32,8 +32,8 @@ If FUSE 2 is missing, install `libfuse2`/`libfuse2t64`, run it with `--appimage-
 
 ```bash
 sudo mkdir -p /etc/apt/keyrings
-curl -fsSL https://gallardoalba.github.io/substack-studio/pubkey.asc | sudo gpg --dearmor -o /etc/apt/keyrings/writefreely-studio.gpg
-echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/writefreely-studio.gpg] https://gallardoalba.github.io/substack-studio stable main" | sudo tee /etc/apt/sources.list.d/writefreely-studio.list
+curl -fsSL https://gallardoalba.github.io/writefreely-studio/pubkey.asc | sudo gpg --dearmor -o /etc/apt/keyrings/writefreely-studio.gpg
+echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/writefreely-studio.gpg] https://gallardoalba.github.io/writefreely-studio stable main" | sudo tee /etc/apt/sources.list.d/writefreely-studio.list
 sudo apt-get update
 sudo apt-get install writefreely-studio
 ```
