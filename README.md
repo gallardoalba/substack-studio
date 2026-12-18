@@ -31,6 +31,8 @@ If FUSE 2 is missing, install `libfuse2`/`libfuse2t64`, run it with `--appimage-
 **Debian / Ubuntu (APT repository)**
 
 ```bash
+sudo apt-get purge substack-studio
+sudo rm -f /etc/apt/sources.list.d/substack-studio.list /etc/apt/keyrings/substack-studio.gpg
 sudo mkdir -p /etc/apt/keyrings
 curl -fsSL https://gallardoalba.github.io/writefreely-studio/pubkey.asc | sudo gpg --dearmor -o /etc/apt/keyrings/writefreely-studio.gpg
 echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/writefreely-studio.gpg] https://gallardoalba.github.io/writefreely-studio stable main" | sudo tee /etc/apt/sources.list.d/writefreely-studio.list
@@ -57,7 +59,7 @@ sha256sum -c SHA256SUMS
 2. Enter your WriteFreely instance URL and access token.
 3. Optionally enter a collection/blog alias. Leave it empty to use the first blog available.
 
-The token is created in your WriteFreely account settings. It is stored locally and sent only to your configured instance.
+The token is returned by WriteFreely's API login endpoint as `access_token`; it is not a password and it is not shown in the account settings page. The token is stored locally and sent only to your configured instance.
 
 ## Quick start
 

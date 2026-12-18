@@ -174,6 +174,16 @@ async function main() {
     await win.locator('.title-input').fill('Mi primer post');
     await win.locator('.subtitle-input').fill('Una prueba de WriteFreely');
 
+    await win.route('https://cdn.example/pixel.png', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'image/png',
+        body: Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lK3VAAAAAElFTkSuQmCC',
+          'base64'
+        )
+      });
+    });
     await win.locator('.markdown-input').fill(
       '# Hola WriteFreely\n\n![pixel público](https://cdn.example/pixel.png)'
     );
