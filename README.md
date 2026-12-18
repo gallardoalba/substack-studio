@@ -22,8 +22,8 @@ Download the AppImage or `.deb` package from the [Releases](https://github.com/g
 **AppImage**
 
 ```bash
-chmod +x writefreely-studio-0.10.0-x86_64.AppImage
-./writefreely-studio-0.10.0-x86_64.AppImage
+chmod +x writefreely-studio-0.11.0-x86_64.AppImage
+./writefreely-studio-0.11.0-x86_64.AppImage
 ```
 
 If FUSE 2 is missing, install `libfuse2`/`libfuse2t64`, run it with `--appimage-extract-and-run`, or use the `.deb` package.
@@ -41,7 +41,7 @@ sudo apt-get install writefreely-studio
 **Debian / Ubuntu (local package)**
 
 ```bash
-sudo apt install ./writefreely-studio-0.10.0-amd64.deb
+sudo apt install ./writefreely-studio-0.11.0-amd64.deb
 writefreely-studio
 ```
 
