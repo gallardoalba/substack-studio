@@ -31,8 +31,6 @@ If FUSE 2 is missing, install `libfuse2`/`libfuse2t64`, run it with `--appimage-
 **Debian / Ubuntu (APT repository)**
 
 ```bash
-sudo apt-get purge substack-studio
-sudo rm -f /etc/apt/sources.list.d/substack-studio.list /etc/apt/keyrings/substack-studio.gpg
 sudo mkdir -p /etc/apt/keyrings
 curl -fsSL https://gallardoalba.github.io/writefreely-studio/pubkey.asc | sudo gpg --dearmor -o /etc/apt/keyrings/writefreely-studio.gpg
 echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/writefreely-studio.gpg] https://gallardoalba.github.io/writefreely-studio stable main" | sudo tee /etc/apt/sources.list.d/writefreely-studio.list
@@ -73,7 +71,7 @@ Useful shortcuts: `Ctrl+Shift+N` new article, `Ctrl+Shift+L` theme, `Ctrl+Shift+
 
 ## Your data
 
-Everything is stored locally in `~/.config/WriteFreely Studio/`. Existing `~/.config/Substack Studio/` data is migrated automatically on first launch.
+Everything is stored locally in `~/.config/WriteFreely Studio/`. Existing data from previous versions is migrated automatically on first launch.
 
 - `articles/` — your Markdown articles and metadata.
 - `assets/` — legacy local images and covers from older versions.
