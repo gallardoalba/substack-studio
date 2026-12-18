@@ -1,7 +1,7 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: WriteFreely Studio
 Upstream-Contact: gallardoalba <gallardoalba@users.noreply.github.com>
-Source: https://github.com/gallardoalba/substack-studio
+Source: https://github.com/gallardoalba/writefreely-studio
 
 Files: *
 Copyright: 2026 gallardoalba

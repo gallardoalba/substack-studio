@@ -17,7 +17,7 @@ A desktop writing app for WriteFreely on Linux. Write in Markdown and publish to
 
 ## Installation
 
-Download the AppImage or `.deb` package from the [Releases](https://github.com/gallardoalba/substack-studio/releases) page.
+Download the AppImage or `.deb` package from the [Releases](https://github.com/gallardoalba/writefreely-studio/releases) page.
 
 **AppImage**
 
