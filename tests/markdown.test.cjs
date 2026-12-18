@@ -8,15 +8,40 @@ const {
   convertMarkdown,
   parseInline,
   slugify,
-  isValidSlug
+  isValidSlug,
+  findLocalImageReferences
 } = require('../electron/markdown.cjs');
 
 test('slugify genera slugs válidos y sin acentos', () => {
-  assert.equal(slugify('Cómo publicar en Substack desde Linux'), 'como-publicar-en-substack-desde-linux');
+  assert.equal(slugify('Cómo publicar en WriteFreely desde Linux'), 'como-publicar-en-writefreely-desde-linux');
   assert.equal(slugify('  ¡Hola, mundo!!  '), 'hola-mundo');
   assert.equal(isValidSlug('hola-mundo'), true);
   assert.equal(isValidSlug('Hola mundo'), false);
   assert.equal(isValidSlug('hola--mundo'), false);
+});
+
+test('findLocalImageReferences detecta imágenes locales y conserva URLs públicas', () => {
+  const markdown = [
+    '![local](assets/foto.png)',
+    '![relativa](./foto.png)',
+    '![remota](https://cdn.example/foto.png)',
+    '![protocolo](//cdn.example/foto.png)',
+    '![referencia][foto]',
+    '<img src="./html.png" alt="html">',
+    '`<img src="assets/html-code.png">`',
+    '',
+    '[foto]: ../foto.png',
+    '`![codigo](assets/codigo.png)`',
+    '```',
+    '![bloque](assets/bloque.png)',
+    '```'
+  ].join('\n');
+  assert.deepEqual(findLocalImageReferences(markdown), [
+    'assets/foto.png',
+    './foto.png',
+    '../foto.png',
+    './html.png'
+  ]);
 });
 
 test('parseInline anida marcas y enlaces', () => {
@@ -89,12 +114,12 @@ test('convertMarkdown construye el documento ProseMirror', async () => {
 });
 
 test('convertMarkdown sube imágenes locales y conserva la leyenda', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'substack-md-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'writefreely-md-'));
   fs.writeFileSync(path.join(dir, 'foto.png'), Buffer.from([137, 80, 78, 71]));
   const uploaded = [];
   const upload = async (filePath) => {
     uploaded.push(filePath);
-    return 'https://cdn.substack.com/image/foto.png';
+    return 'https://cdn.example/image/foto.png';
   };
 
   const { doc, warnings } = await convertMarkdown('Antes\n\n![Una foto](foto.png)\n\nDespués', {
@@ -106,7 +131,7 @@ test('convertMarkdown sube imágenes locales y conserva la leyenda', async () =>
   assert.equal(uploaded.length, 1);
   const image = doc.content.find((node) => node.type === 'captionedImage');
   assert.equal(image.content[0].type, 'image2');
-  assert.equal(image.content[0].attrs.src, 'https://cdn.substack.com/image/foto.png');
+  assert.equal(image.content[0].attrs.src, 'https://cdn.example/image/foto.png');
   assert.equal(image.content[1].type, 'caption');
   assert.equal(image.content[1].content[0].text, 'Una foto');
   fs.rmSync(dir, { recursive: true, force: true });
@@ -177,15 +202,15 @@ test('resuelve enlaces de referencia y no publica las definiciones', async () =>
 });
 
 test('resuelve imágenes de referencia en bloque y en línea', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'substack-md-ref-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'writefreely-md-ref-'));
   fs.writeFileSync(path.join(dir, 'foto.png'), Buffer.from([137, 80, 78, 71]));
-  const upload = async () => 'https://cdn.substack.com/image/foto-ref.png';
+  const upload = async () => 'https://cdn.example/image/foto-ref.png';
 
   const block = await convertMarkdown('![Leyenda][foto]\n\n[foto]: foto.png', { baseDir: dir, upload });
   assert.equal(block.doc.content.length, 1);
   const image = block.doc.content[0];
   assert.equal(image.type, 'captionedImage');
-  assert.equal(image.content[0].attrs.src, 'https://cdn.substack.com/image/foto-ref.png');
+  assert.equal(image.content[0].attrs.src, 'https://cdn.example/image/foto-ref.png');
   assert.equal(image.content[1].content[0].text, 'Leyenda');
 
   const inline = await convertMarkdown('Texto ![foto][img] final\n\n[img]: https://cdn.test/a.png');
@@ -286,8 +311,8 @@ test('no convierte en imagen la sintaxis dentro de código en línea', async () 
 });
 
 test('rechaza imágenes locales fuera de allowedRoot y symlinks externos', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'substack-md-root-'));
-  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'substack-md-outside-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'writefreely-md-root-'));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'writefreely-md-outside-'));
   const assets = path.join(root, 'assets');
   fs.mkdirSync(assets);
   fs.writeFileSync(path.join(outside, 'secreto.png'), Buffer.from([137, 80, 78, 71]));

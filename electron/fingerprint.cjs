@@ -3,6 +3,15 @@ function sourceFor(article) {
     String(article && article.title != null ? article.title : ''),
     String(article && article.subtitle != null ? article.subtitle : ''),
     String(article && article.markdown != null ? article.markdown : ''),
+    String(article && article.slug != null ? article.slug : '')
+  ]);
+}
+
+function sourceWithCoverFor(article) {
+  return JSON.stringify([
+    String(article && article.title != null ? article.title : ''),
+    String(article && article.subtitle != null ? article.subtitle : ''),
+    String(article && article.markdown != null ? article.markdown : ''),
     String(article && article.coverPath != null ? article.coverPath : ''),
     String(article && article.slug != null ? article.slug : '')
   ]);
@@ -43,7 +52,13 @@ function legacyFingerprintArticle(article) {
 function matchesStoredFingerprint(article, stored) {
   if (!stored) return false;
   const source = sourceFor(article);
-  return stored === fingerprintSource(source) || stored === legacyFingerprintSource(source);
+  const sourceWithCover = sourceWithCoverFor(article);
+  return (
+    stored === fingerprintSource(source) ||
+    stored === legacyFingerprintSource(source) ||
+    stored === fingerprintSource(sourceWithCover) ||
+    stored === legacyFingerprintSource(sourceWithCover)
+  );
 }
 
 module.exports = { fingerprintArticle, legacyFingerprintArticle, matchesStoredFingerprint };

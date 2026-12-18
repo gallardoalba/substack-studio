@@ -4,19 +4,20 @@ const http = require('node:http');
 
 const api = require('../electron/api.cjs');
 
-test('normalizePublicationUrl normaliza dominios y rutas', () => {
-  assert.equal(api.normalizePublicationUrl('mipub.substack.com/'), 'https://mipub.substack.com');
-  assert.equal(api.normalizePublicationUrl('https://mipub.substack.com/publish/home'), 'https://mipub.substack.com');
-  assert.equal(api.normalizePublicationUrl('http://localhost:3000'), 'http://localhost:3000');
-  assert.throws(() => api.normalizePublicationUrl(''), /URL/);
+test('normalizeInstanceUrl normaliza dominios y rutas', () => {
+  assert.equal(api.normalizeInstanceUrl('writefreely.example/'), 'https://writefreely.example');
+  assert.equal(
+    api.normalizeInstanceUrl('https://writefreely.example/blog'),
+    'https://writefreely.example'
+  );
+  assert.equal(api.normalizeInstanceUrl('http://localhost:3000'), 'http://localhost:3000');
+  assert.throws(() => api.normalizeInstanceUrl(''), /URL/);
 });
 
-test('normalizeCookie acepta el valor o la cabecera completa', () => {
-  assert.equal(api.normalizeCookie('s%3Aabc.def'), 's%3Aabc.def');
-  assert.equal(api.normalizeCookie('connect.sid=s%3Aabc.def; foo=bar'), 's%3Aabc.def');
-  assert.equal(api.normalizeCookie('Cookie: connect.sid=s%3Axyz'), 's%3Axyz');
-  assert.equal(api.normalizeCookie('s:abc.def'), 's%3Aabc.def');
-  assert.throws(() => api.normalizeCookie('   '), /connect.sid/);
+test('normalizeToken acepta token o Bearer', () => {
+  assert.equal(api.normalizeToken('abc.def'), 'abc.def');
+  assert.equal(api.normalizeToken('Bearer abc.def'), 'abc.def');
+  assert.throws(() => api.normalizeToken('   '), /token/);
 });
 
 function withServer(handler) {
@@ -29,15 +30,25 @@ function withServer(handler) {
   });
 }
 
-test('verifyConnection descubre publicación y usuario', async () => {
+test('verifyConnection descubre usuario y colección', async () => {
   const requests = [];
   const { server, base } = await withServer((req, res) => {
-    requests.push({ method: req.method, url: req.url, cookie: req.headers.cookie, ua: req.headers['user-agent'] });
+    requests.push({
+      method: req.method,
+      url: req.url,
+      authorization: req.headers.authorization,
+      accept: req.headers.accept
+    });
     res.setHeader('Content-Type', 'application/json');
-    if (req.url === '/api/v1/subscription') {
-      res.end(JSON.stringify({ publication_id: 1234, user_id: 5678 }));
-    } else if (req.url === '/api/v1/publication') {
-      res.end(JSON.stringify({ name: 'Mi Newsletter', subdomain: 'mi' }));
+    if (req.url === '/api/me') {
+      res.end(JSON.stringify({ code: 200, data: { username: 'alice' } }));
+    } else if (req.url === '/api/me/collections') {
+      res.end(
+        JSON.stringify({
+          code: 200,
+          data: [{ alias: 'alice', title: 'El blog de Alice' }]
+        })
+      );
     } else {
       res.statusCode = 404;
       res.end('{}');
@@ -45,25 +56,56 @@ test('verifyConnection descubre publicación y usuario', async () => {
   });
 
   try {
-    const result = await api.verifyConnection({ publicationUrl: base, cookie: 's%3Atest' });
-    assert.equal(result.publicationId, 1234);
-    assert.equal(result.userId, 5678);
-    assert.equal(result.publicationName, 'Mi Newsletter');
-    assert.equal(requests[0].cookie, 'connect.sid=s%3Atest');
-    assert.match(requests[0].ua, /Mozilla/);
+    const result = await api.verifyConnection({ instanceUrl: base, token: 'test-token' });
+    assert.equal(result.username, 'alice');
+    assert.equal(result.collectionAlias, 'alice');
+    assert.equal(result.publicationName, 'El blog de Alice');
+    assert.equal(requests[0].authorization, 'test-token');
+    assert.equal(requests[0].accept, 'application/json');
+  } finally {
+    server.close();
+  }
+});
+
+test('createPost usa la colección configurada', async () => {
+  let requestBody = null;
+  let requestUrl = '';
+  const { server, base } = await withServer((req, res) => {
+    requestUrl = req.url;
+    let body = '';
+    req.on('data', (chunk) => {
+      body += chunk;
+    });
+    req.on('end', () => {
+      requestBody = JSON.parse(body || '{}');
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ code: 201, data: { id: 'abc123', url: `${base}/alice/post` } }));
+    });
+  });
+
+  try {
+    const result = await api.createPost(
+      { instanceUrl: base, token: 'test-token', collectionAlias: 'alice' },
+      { title: 'Hola', body: '# Hola', slug: 'hola' }
+    );
+    assert.equal(result.id, 'abc123');
+    assert.equal(requestBody.title, 'Hola');
+    assert.equal(requestUrl, '/api/collections/alice/posts');
   } finally {
     server.close();
   }
 });
 
 test('las respuestas 401 producen error AUTH', async () => {
-  const { server, base } = await withServer((req, res) => {
+  const { server, base } = await withServer((_req, res) => {
     res.statusCode = 401;
-    res.end(JSON.stringify({ error: 'Unauthorized' }));
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ code: 401, error_msg: 'Invalid access token.' }));
   });
+
   try {
     await assert.rejects(
-      () => api.getDraft({ publicationUrl: base, cookie: 's%3Atest' }, 99),
+      () => api.getPost({ instanceUrl: base, token: 'bad' }, 'abc'),
       (error) => error.code === 'AUTH' && error.status === 401
     );
   } finally {
@@ -71,26 +113,47 @@ test('las respuestas 401 producen error AUTH', async () => {
   }
 });
 
-test('reintenta GET ante errores 5xx y devuelve la respuesta final', async () => {
-  let calls = 0;
-  const { server, base } = await withServer((req, res) => {
-    calls += 1;
+test('un 400 por slug produce error SLUG_CONFLICT', async () => {
+  const { server, base } = await withServer((_req, res) => {
+    res.statusCode = 400;
     res.setHeader('Content-Type', 'application/json');
-    if (calls === 1) {
-      res.statusCode = 500;
-      res.end(JSON.stringify({ error: 'boom' }));
-    } else {
-      res.end(JSON.stringify({ publication_id: 1, user_id: 2 }));
-    }
+    res.end(JSON.stringify({ code: 400, error_msg: 'Slug already in use.' }));
+  });
+
+  try {
+    await assert.rejects(
+      () =>
+        api.createPost(
+          { instanceUrl: base, token: 'test-token' },
+          { title: 'Hola', body: 'Hola', slug: 'hola' }
+        ),
+      (error) => error.code === 'SLUG_CONFLICT' && error.status === 400
+    );
+  } finally {
+    server.close();
+  }
+});
+
+test('el error 500 genérico de WriteFreely por slug produce SLUG_CONFLICT', async () => {
+  const { server, base } = await withServer((_req, res) => {
+    res.statusCode = 500;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(
+      JSON.stringify({
+        code: 500,
+        error_msg: 'This is an unhelpful error message for a miscellaneous internal error.'
+      })
+    );
   });
   try {
-    const result = await api.request(
-      { publicationUrl: base, cookie: 's%3Atest' },
-      'GET',
-      '/subscription'
+    await assert.rejects(
+      () =>
+        api.createPost(
+          { instanceUrl: base, token: 'test-token' },
+          { title: 'Hola', body: 'Hola', slug: 'hola' }
+        ),
+      (error) => error.code === 'SLUG_CONFLICT' && error.status === 500
     );
-    assert.equal(result.user_id, 2);
-    assert.equal(calls, 2);
   } finally {
     server.close();
   }
@@ -98,15 +161,19 @@ test('reintenta GET ante errores 5xx y devuelve la respuesta final', async () =>
 
 test('no reintenta POST ante 5xx para evitar duplicados', async () => {
   let calls = 0;
-  const { server, base } = await withServer((req, res) => {
+  const { server, base } = await withServer((_req, res) => {
     calls += 1;
     res.statusCode = 500;
     res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ error: 'boom' }));
+    res.end(JSON.stringify({ code: 500, error_msg: 'boom' }));
   });
   try {
     await assert.rejects(
-      () => api.createDraft({ publicationUrl: base, cookie: 's%3Atest' }, { draft_title: 'Hola' }),
+      () =>
+        api.createPost(
+          { instanceUrl: base, token: 'test-token' },
+          { title: 'Hola', body: 'Hola' }
+        ),
       (error) => error.status === 500 && error.code === 'HTTP'
     );
     assert.equal(calls, 1);
@@ -115,73 +182,13 @@ test('no reintenta POST ante 5xx para evitar duplicados', async () => {
   }
 });
 
-test('reintenta POST ante 429 respetando Retry-After', async () => {
-  let calls = 0;
-  const { server, base } = await withServer((req, res) => {
-    calls += 1;
-    res.setHeader('Content-Type', 'application/json');
-    if (calls === 1) {
-      res.statusCode = 429;
-      res.setHeader('Retry-After', '0');
-      res.end(JSON.stringify({ error: 'slow down' }));
-    } else {
-      res.end(JSON.stringify({ id: 88 }));
-    }
-  });
-  try {
-    const result = await api.createDraft(
-      { publicationUrl: base, cookie: 's%3Atest' },
-      { draft_title: 'Hola' }
-    );
-    assert.equal(result.id, 88);
-    assert.equal(calls, 2);
-  } finally {
-    server.close();
-  }
-});
-
-test('normalizePublicationUrl exige HTTPS fuera de loopback', () => {
-  assert.equal(api.normalizePublicationUrl('http://localhost:3000'), 'http://localhost:3000');
-  assert.equal(api.normalizePublicationUrl('http://127.0.0.1:3000'), 'http://127.0.0.1:3000');
-  assert.equal(api.normalizePublicationUrl('http://[::1]:3000'), 'http://[::1]:3000');
+test('normalizeInstanceUrl exige HTTPS fuera de loopback', () => {
+  assert.equal(api.normalizeInstanceUrl('http://localhost:3000'), 'http://localhost:3000');
+  assert.equal(api.normalizeInstanceUrl('http://127.0.0.1:3000'), 'http://127.0.0.1:3000');
+  assert.throws(() => api.normalizeInstanceUrl('http://writefreely.example'), /HTTPS/);
   assert.throws(
-    () => api.normalizePublicationUrl('http://mi-publicacion.substack.com'),
-    /HTTPS/
-  );
-  assert.throws(
-    () => api.normalizePublicationUrl('https://usuario:clave@mi-publicacion.substack.com'),
+    () => api.normalizeInstanceUrl('https://usuario:clave@writefreely.example'),
     /usuario ni contraseña/
   );
-  assert.throws(() => api.normalizePublicationUrl('ftp://mi-publicacion.substack.com'), /URL/);
-});
-
-test('uploadImage rechaza extensiones no admitidas antes de leer el archivo', async () => {
-  await assert.rejects(
-    () => api.uploadImage({ publicationUrl: 'https://example.substack.com', cookie: 's%3Atest' }, '/tmp/nota.txt'),
-    (error) =>
-      error.code === 'IMAGE_TYPE' &&
-      /Formato de imagen no admitido/.test(error.message) &&
-      /nota\.txt/.test(error.message)
-  );
-});
-
-test('un fallo al leer el cuerpo de un POST se convierte en error NETWORK sin reintentar', async () => {
-  let calls = 0;
-  const { server, base } = await withServer((req, res) => {
-    calls += 1;
-    res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': '100' });
-    res.write('{"id":');
-    res.destroy();
-  });
-  try {
-    await assert.rejects(
-      () => api.createDraft({ publicationUrl: base, cookie: 's%3Atest' }, { draft_title: 'Hola' }),
-      (error) =>
-        error.code === 'NETWORK' &&
-        /No se pudo completar la operación con Substack/.test(error.message)
-    );
-    assert.equal(calls, 1);
-  } finally {
-    server.close();
-  }
+  assert.throws(() => api.normalizeInstanceUrl('ftp://writefreely.example'), /URL/);
 });

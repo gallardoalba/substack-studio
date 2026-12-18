@@ -3,6 +3,15 @@ function sourceFor(article) {
     String(article?.title ?? ''),
     String(article?.subtitle ?? ''),
     String(article?.markdown ?? ''),
+    String(article?.slug ?? '')
+  ])
+}
+
+function sourceWithCoverFor(article) {
+  return JSON.stringify([
+    String(article?.title ?? ''),
+    String(article?.subtitle ?? ''),
+    String(article?.markdown ?? ''),
     String(article?.coverPath ?? ''),
     String(article?.slug ?? '')
   ])
@@ -39,5 +48,11 @@ export function fingerprintArticle(article) {
 export function matchesStoredFingerprint(article, stored) {
   if (!stored) return false
   const source = sourceFor(article)
-  return stored === fingerprintSource(source) || stored === legacyFingerprintSource(source)
+  const sourceWithCover = sourceWithCoverFor(article)
+  return (
+    stored === fingerprintSource(source) ||
+    stored === legacyFingerprintSource(source) ||
+    stored === fingerprintSource(sourceWithCover) ||
+    stored === legacyFingerprintSource(sourceWithCover)
+  )
 }

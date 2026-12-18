@@ -377,7 +377,7 @@ export default function MastodonComposeModal({
           </label>
         ) : (
           <p className="mastodon-hint">
-            Publica primero el artículo en Substack para poder incluir su enlace automáticamente, o pégalo tú en el
+            Publica primero el artículo en WriteFreely para poder incluir su enlace automáticamente, o pégalo tú en el
             texto.
           </p>
         )}
@@ -415,7 +415,7 @@ export default function MastodonComposeModal({
           </div>
         ) : (
           <p className="mastodon-hint">
-            Este artículo no tiene portada. Puedes añadirla en el editor si quieres adjuntar una imagen.
+            Este artículo no tiene una portada disponible para adjuntar.
           </p>
         )}
 

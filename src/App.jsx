@@ -19,9 +19,9 @@ function EmptyWorkspace({ onNew, onOpenSettings, connected }) {
         <div className="empty-icon">
           <FeatherIcon width={30} height={30} />
         </div>
-        <h1>Tu rincón de escritura para Substack</h1>
+        <h1>Tu rincón de escritura para WriteFreely</h1>
         <p>
-          Escribe en Markdown, añade portada e imágenes y publica en tu newsletter sin abrir el navegador.
+          Escribe en Markdown y publica en tu blog de WriteFreely sin abrir el navegador.
           Todo se guarda automáticamente en tu equipo.
         </p>
         <div className="empty-actions">
@@ -30,14 +30,14 @@ function EmptyWorkspace({ onNew, onOpenSettings, connected }) {
           </button>
           {!connected ? (
             <button type="button" className="secondary-btn large" onClick={onOpenSettings}>
-              Conectar con Substack
+              Conectar con WriteFreely
             </button>
           ) : null}
         </div>
         <ul className="empty-features">
           <li>Editor Markdown con vista previa en tiempo real</li>
-          <li>Borradores, publicación y actualización directa en Substack</li>
-          <li>Portada, imágenes locales y pegado desde el portapapeles</li>
+          <li>Publicación y actualización directa en WriteFreely</li>
+          <li>Portada local para Mastodon e imágenes públicas para WriteFreely</li>
           <li>Autoguardado local: nunca pierdes lo que escribes</li>
         </ul>
       </div>
@@ -68,7 +68,7 @@ export default function App() {
   const [saveState, setSaveState] = useState('saved')
   const [lastSavedAt, setLastSavedAt] = useState(null)
   const [showSettings, setShowSettings] = useState(false)
-  const [settingsTab, setSettingsTab] = useState('substack')
+  const [settingsTab, setSettingsTab] = useState('writefreely')
   const [publishDialog, setPublishDialog] = useState(null)
   const [showTranslate, setShowTranslate] = useState(false)
   const [showMastodon, setShowMastodon] = useState(false)
@@ -125,7 +125,7 @@ export default function App() {
     })
   }, [])
 
-  const openSettings = useCallback((tab = 'substack') => {
+  const openSettings = useCallback((tab = 'writefreely') => {
     setSettingsTab(tab)
     setShowSettings(true)
   }, [])
@@ -339,16 +339,14 @@ export default function App() {
       subtitle: '',
       slug: '',
       markdown: '',
-      coverPath: '',
-      coverUrl: '',
-      substackId: null,
-      substackPublicationUrl: '',
+      writeFreelyId: null,
+      writeFreelyPublicationUrl: '',
+      writeFreelyFingerprint: '',
       remoteUpdatedAt: '',
       status: 'local',
       publishedUrl: '',
       editUrl: '',
       publishedAt: null,
-      hasUnpublishedChanges: false,
       slugConflict: false,
       syncedFingerprint: '',
       createdAt: now,
@@ -440,8 +438,8 @@ export default function App() {
   const openPublishDialog = useCallback(() => {
     if (!article) return
     if (!settings?.connected) {
-      openSettings('substack')
-      pushToast('info', 'Conecta tu publicación de Substack antes de publicar.')
+      openSettings('writefreely')
+      pushToast('info', 'Conecta tu instancia de WriteFreely antes de publicar.')
       return
     }
     if (!String(article.title || '').trim()) {
@@ -455,7 +453,7 @@ export default function App() {
       )
       return
     }
-    setPublishDialog({ mode: article.status === 'published' ? 'update' : 'publish' })
+    setPublishDialog({ mode: article.writeFreelyId ? 'update' : 'publish' })
   }, [article, settings, pushToast])
 
   const requestRestoreBackup = useCallback(async () => {
@@ -532,23 +530,23 @@ export default function App() {
   }, [anyModalOpen, handleNew, toggleTheme, openPublishDialog])
 
   const handlePush = useCallback(
-    async ({ publish = false, sendEmail = false, force = false } = {}) => {
+    async ({ force = false } = {}) => {
       if (busyRef.current || refreshingRef.current) return
       const initial = articleRef.current
       if (!initial) return
       if (!settings?.connected) {
-        openSettings('substack')
-        pushToast('info', 'Conecta tu publicación de Substack para continuar.')
+        openSettings('writefreely')
+        pushToast('info', 'Conecta tu instancia de WriteFreely para continuar.')
         return
       }
       if (!String(initial.title || '').trim()) {
-        pushToast('warning', 'Pon un título al artículo antes de guardarlo en Substack.')
+        pushToast('warning', 'Pon un título al artículo antes de publicarlo.')
         return
       }
       busyRef.current = true
       setPublishDialog(null)
       setConflictDialog(null)
-      setBusy(publish ? 'publish' : 'draft')
+      setBusy('publish')
       const savedLocally = await flushSave()
       if (!savedLocally) {
         busyRef.current = false
@@ -587,7 +585,7 @@ export default function App() {
         }
       }
       try {
-        const result = await api.pushArticle({ article: snapshot, publish, sendEmail, force })
+        const result = await api.pushArticle({ article: snapshot, force })
         applyRemoteUpdates(result.updates)
         pushToast('success', result.message)
         for (const warning of result.warnings || []) {
@@ -595,13 +593,13 @@ export default function App() {
         }
       } catch (error) {
         if (error.code === 'REMOTE_CONFLICT') {
-          setConflictDialog({ publish, sendEmail })
+          setConflictDialog({})
         } else {
           if (error.partial && typeof error.partial === 'object') {
             applyRemoteUpdates(error.partial)
           }
-          pushToast('error', error.message || 'No se pudo conectar con Substack.', 12000)
-          if (error.code === 'AUTH' || error.code === 'NOT_CONNECTED') openSettings('substack')
+          pushToast('error', error.message || 'No se pudo conectar con WriteFreely.', 12000)
+          if (error.code === 'AUTH' || error.code === 'NOT_CONNECTED') openSettings('writefreely')
         }
       } finally {
         busyRef.current = false
@@ -615,12 +613,12 @@ export default function App() {
     const current = articleRef.current
     if (!current || refreshingRef.current || busyRef.current) return
     if (!settings?.connected) {
-      openSettings('substack')
-      pushToast('info', 'Conecta tu publicación de Substack para comprobar el estado.')
+      openSettings('writefreely')
+      pushToast('info', 'Conecta tu instancia de WriteFreely para comprobar el estado.')
       return
     }
-    if (!current.substackId) {
-      pushToast('info', 'Guarda primero un borrador en Substack para poder comprobar su estado.')
+    if (!current.writeFreelyId) {
+      pushToast('info', 'Publica primero el artículo para poder comprobar su estado.')
       return
     }
     refreshingRef.current = true
@@ -641,13 +639,13 @@ export default function App() {
       pushToast(
         'success',
         result.updates.status === 'published'
-          ? 'Estado actualizado: publicado en Substack.'
-          : 'Estado actualizado: borrador en Substack.',
+          ? 'Estado actualizado: publicado en WriteFreely.'
+          : 'Estado actualizado: publicación en WriteFreely.',
         3000
       )
     } catch (error) {
-      pushToast('error', error.message || 'No se pudo comprobar el estado en Substack.', 10000)
-      if (error.code === 'AUTH' || error.code === 'NOT_CONNECTED') openSettings('substack')
+      pushToast('error', error.message || 'No se pudo comprobar el estado en WriteFreely.', 10000)
+      if (error.code === 'AUTH' || error.code === 'NOT_CONNECTED') openSettings('writefreely')
     } finally {
       refreshingRef.current = false
       setRefreshing(false)
@@ -658,7 +656,7 @@ export default function App() {
     (next) => {
       setSettings(next)
       setShowSettings(false)
-      pushToast('success', `Conectado a ${next.publicationName || 'tu publicación de Substack'}.`)
+      pushToast('success', `Conectado a ${next.publicationName || 'tu instancia de WriteFreely'}.`)
     },
     [pushToast]
   )
@@ -666,7 +664,7 @@ export default function App() {
   const handleDisconnected = useCallback(
     (next) => {
       setSettings(next)
-      pushToast('info', 'Sesión de Substack desconectada. Puedes seguir escribiendo en local.')
+      pushToast('info', 'Sesión de WriteFreely desconectada. Puedes seguir escribiendo en local.')
     },
     [pushToast]
   )
@@ -710,16 +708,14 @@ export default function App() {
           subtitle: String(copySubtitle || ''),
           slug: baseSlug,
           markdown: translated.markdown,
-          coverPath: current.coverPath || '',
-          coverUrl: '',
-          substackId: null,
-          substackPublicationUrl: '',
+          writeFreelyId: null,
+          writeFreelyPublicationUrl: '',
+          writeFreelyFingerprint: '',
           remoteUpdatedAt: '',
           status: 'local',
           publishedUrl: '',
           editUrl: '',
           publishedAt: null,
-          hasUnpublishedChanges: false,
           slugConflict: copyHasSlugConflict,
           syncedFingerprint: '',
           createdAt: now,
@@ -753,7 +749,7 @@ export default function App() {
       const wasAutoSlug = !current.slug || current.slug === slugify(previousTitle)
       const canAutoSlug =
         meta.translateMeta &&
-        !current.substackId &&
+        !current.writeFreelyId &&
         (current.status || 'local') === 'local' &&
         wasAutoSlug
       const candidateSlug = canAutoSlug ? slugify(translated.title || '') : ''
@@ -786,13 +782,13 @@ export default function App() {
         <div className="splash-mark">
           <FeatherIcon width={28} height={28} />
         </div>
-        <span>Cargando Substack Studio…</span>
+        <span>Cargando WriteFreely Studio…</span>
       </div>
     )
   }
 
   const status = article?.status || 'local'
-  const isPublished = status === 'published'
+  const isPublished = Boolean(article?.writeFreelyId)
   const connected = Boolean(settings?.connected)
   const hasLocalChanges = Boolean(
     article &&
@@ -811,7 +807,7 @@ export default function App() {
         onSelect={handleSelect}
         onNew={handleNew}
         onDelete={setArticleToDelete}
-        onOpenSettings={() => openSettings('substack')}
+        onOpenSettings={() => openSettings('writefreely')}
         search={search}
         onSearchChange={setSearch}
         theme={theme}
@@ -827,12 +823,10 @@ export default function App() {
                 <span className="topbar-meta">Editado {formatRelative(article.updatedAt)}</span>
                 {hasLocalChanges ? (
                   <span className="sync-chip">Cambios sin sincronizar</span>
-                ) : isPublished && article.hasUnpublishedChanges ? (
-                  <span className="sync-chip">Cambios sin publicar</span>
                 ) : null}
                 {!connected ? (
-                  <button type="button" className="connect-pill" onClick={() => openSettings('substack')}>
-                    Conectar Substack
+                  <button type="button" className="connect-pill" onClick={() => openSettings('writefreely')}>
+                    Conectar WriteFreely
                   </button>
                 ) : null}
               </div>
@@ -841,22 +835,13 @@ export default function App() {
                   <button
                     type="button"
                     className="ghost-btn"
-                    title="Abrir en Substack"
+                    title="Abrir en WriteFreely"
                     onClick={() => openExternal(article.editUrl)}
                   >
                     <ExternalIcon width={15} height={15} />
-                    <span>Substack</span>
+                    <span>WriteFreely</span>
                   </button>
                 ) : null}
-                <button
-                  type="button"
-                  className="secondary-btn"
-                  onClick={() => handlePush({ publish: false })}
-                  disabled={Boolean(busy) || refreshing}
-                  title="Guarda una copia en Substack como borrador (no visible en la web)"
-                >
-                  {busy === 'draft' ? 'Guardando…' : 'Guardar borrador'}
-                </button>
                 <button
                   type="button"
                   className="primary-btn"
@@ -900,7 +885,7 @@ export default function App() {
         ) : (
           <EmptyWorkspace
             onNew={handleNew}
-            onOpenSettings={() => openSettings('substack')}
+            onOpenSettings={() => openSettings('writefreely')}
             connected={connected}
           />
         )}
@@ -955,7 +940,7 @@ export default function App() {
           onCancel={() => {
             if (!busyRef.current) setPublishDialog(null)
           }}
-          onConfirm={(sendEmail) => handlePush({ publish: true, sendEmail })}
+          onConfirm={() => handlePush()}
         />
       ) : null}
 
@@ -978,8 +963,8 @@ export default function App() {
           <p className="confirm-copy">
             Se eliminará <strong>{String(articleToDelete.title || '').trim() || 'Sin título'}</strong> de este
             equipo.
-            {articleToDelete.substackId
-              ? ' La entrada en Substack no se borra: solo se elimina la copia local.'
+            {articleToDelete.writeFreelyId
+              ? ' La entrada en WriteFreely no se borra: solo se elimina la copia local.'
               : ' Esta acción no se puede deshacer.'}
           </p>
         </Modal>
@@ -1011,7 +996,7 @@ export default function App() {
 
       {conflictDialog ? (
         <Modal
-          title="La entrada cambió en Substack"
+          title="La entrada cambió en WriteFreely"
           onClose={() => setConflictDialog(null)}
           width={500}
           footer={
@@ -1038,11 +1023,11 @@ export default function App() {
           }
         >
           <p className="confirm-copy">
-            Esta entrada tiene cambios guardados en Substack desde la última sincronización. Si
+            Esta entrada tiene cambios guardados en WriteFreely desde la última sincronización. Si
             continúas, el contenido remoto se reemplazará por la versión local de este editor.
           </p>
           <p className="confirm-copy muted">
-            También puedes cerrar este aviso, abrir la entrada en Substack con el botón «Substack» y
+            También puedes cerrar este aviso, abrir la entrada en WriteFreely con el botón «WriteFreely» y
             revisar allí los cambios antes de decidir.
           </p>
         </Modal>

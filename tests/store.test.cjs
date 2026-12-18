@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-store-'));
-process.env.SUBSTACK_STUDIO_USER_DATA = tmp;
+process.env.WRITEFREELY_STUDIO_USER_DATA = tmp;
 
 const store = require('../electron/store.cjs');
 
@@ -23,7 +23,7 @@ function makeArticle(overrides = {}) {
     markdown: 'Hola',
     coverPath: '',
     coverUrl: '',
-    substackId: null,
+    writeFreelyId: null,
     status: 'local',
     createdAt: now,
     updatedAt: now,
@@ -37,9 +37,9 @@ test('guarda, lista, actualiza campos y elimina artículos', () => {
   assert.equal(store.listArticles().length, 1);
   assert.equal(store.listArticles()[0].title, 'Título');
 
-  store.updateArticleFields(article.id, { substackId: 42, status: 'draft' });
+  store.updateArticleFields(article.id, { writeFreelyId: '42', status: 'draft' });
   const updated = store.listArticles()[0];
-  assert.equal(updated.substackId, 42);
+  assert.equal(updated.writeFreelyId, '42');
   assert.equal(updated.status, 'draft');
 
   store.deleteArticle(article.id);
@@ -59,26 +59,49 @@ test('ignora escrituras con revisión obsoleta', () => {
 test('conserva campos sincronizados cuando llega la misma revisión', () => {
   const article = makeArticle({ id: 'article-sync-0001', rev: 4 });
   store.saveArticle(article);
-  store.updateArticleFields(article.id, { substackId: 99, status: 'published', syncedFingerprint: 'abc' });
+  store.updateArticleFields(article.id, { writeFreelyId: '99', status: 'published', syncedFingerprint: 'abc' });
   const staleClone = makeArticle({ id: 'article-sync-0001', rev: 4 });
   store.saveArticle(staleClone);
   const onDisk = JSON.parse(fs.readFileSync(path.join(tmp, 'articles', 'article-sync-0001.json'), 'utf8'));
-  assert.equal(onDisk.substackId, 99);
+  assert.equal(onDisk.writeFreelyId, '99');
   assert.equal(onDisk.status, 'published');
   assert.equal(onDisk.syncedFingerprint, 'abc');
 });
 
-test('importa imágenes al almacén y rechaza rutas no válidas', () => {
-  const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-  const imported = store.importImageBuffer({ name: 'test.png', mime: 'image/png', data: png });
-  assert.match(imported.relPath, /^assets\/.*\.png$/);
-  assert.ok(fs.existsSync(path.join(tmp, imported.relPath)));
-  assert.equal(store.resolveMediaPath('../secreto.txt'), null);
-  assert.equal(store.resolveMediaPath(imported.relPath), path.join(tmp, imported.relPath));
-  assert.throws(
-    () => store.importImageBuffer({ name: 'malware.exe', mime: 'application/octet-stream', data: png }),
-    /Formato de imagen/
+test('migra artículos antiguos de Substack a contenido local', () => {
+  const id = 'article-legacy-0001';
+  const file = path.join(tmp, 'articles', `${id}.json`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      ...makeArticle({
+        id,
+        status: 'published',
+        substackId: 123,
+        substackPublicationUrl: 'https://old.substack.com',
+        publishedUrl: 'https://old.substack.com/p/old',
+        editUrl: 'https://old.substack.com/publish/post/123',
+        publishedAt: '2026-01-01',
+        remoteUpdatedAt: 'old',
+        syncedFingerprint: 'old',
+        hasUnpublishedChanges: true,
+        slugConflict: true
+      })
+    })
   );
+
+  const migrated = store.listArticles().find((article) => article.id === id);
+  assert.equal(migrated.status, 'local');
+  assert.equal(migrated.substackId, undefined);
+  assert.equal(migrated.substackPublicationUrl, undefined);
+  assert.equal(migrated.publishedUrl, '');
+  assert.equal(migrated.editUrl, '');
+  assert.equal(migrated.publishedAt, null);
+  assert.equal(migrated.remoteUpdatedAt, '');
+  assert.equal(migrated.syncedFingerprint, '');
+  assert.equal(migrated.hasUnpublishedChanges, false);
+  assert.equal(migrated.slugConflict, false);
 });
 
 test('limpia imágenes huérfanas al borrar artículos', () => {
@@ -116,22 +139,6 @@ test('guarda copias de seguridad del artículo antes de reemplazarlo', () => {
   assert.ok(saved.backedUpAt);
 });
 
-
-test('cachea URLs de imágenes por hash y namespace', () => {
-  const dir = path.join(tmp, 'cache-test');
-  fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, 'foto.png');
-  fs.writeFileSync(file, 'version-1');
-  const hash1 = store.imageFileHash(file);
-  assert.equal(store.getCachedImageUrlByKey(`pub1:${hash1}`), null);
-  store.setCachedImageUrlByKey(`pub1:${hash1}`, 'https://cdn.example/1.png');
-  assert.equal(store.getCachedImageUrlByKey(`pub1:${hash1}`), 'https://cdn.example/1.png');
-  assert.equal(store.getCachedImageUrlByKey(`pub2:${hash1}`), null);
-  fs.writeFileSync(file, 'version-2');
-  const hash2 = store.imageFileHash(file);
-  assert.notEqual(hash1, hash2);
-  assert.equal(store.getCachedImageUrlByKey(`pub1:${hash2}`), null);
-});
 
 
 test('conserva hasta 30 copias por artículo sin borrar las de otros', () => {

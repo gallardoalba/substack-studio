@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 
 function cspPlugin() {
   return {
-    name: 'substack-studio-csp',
+    name: 'writefreely-studio-csp',
     transformIndexHtml(html, context) {
       const dev = Boolean(context.server)
       const directives = [
@@ -11,8 +11,8 @@ function cspPlugin() {
         dev ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'" : "script-src 'self'",
         "style-src 'self' 'unsafe-inline'",
         dev
-          ? "img-src 'self' data: blob: https: http://127.0.0.1:* substack-local:"
-          : "img-src 'self' data: blob: https: substack-local:",
+          ? "img-src 'self' data: blob: https: http://127.0.0.1:* writefreely-local:"
+          : "img-src 'self' data: blob: https: writefreely-local:",
         dev
           ? "connect-src 'self' ws://127.0.0.1:* http://127.0.0.1:*"
           : "connect-src 'self'",

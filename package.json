@@ -1,8 +1,8 @@
 {
-  "name": "substack-studio",
-  "productName": "Substack Studio",
-  "version": "0.9.6",
-  "description": "Aplicación de escritorio para escribir, guardar borradores y publicar en Substack desde Linux",
+  "name": "writefreely-studio",
+  "productName": "WriteFreely Studio",
+  "version": "0.10.0",
+  "description": "Aplicación de escritorio para escribir y publicar en blogs WriteFreely desde Linux",
   "main": "electron/main.cjs",
   "author": {
     "name": "gallardoalba",
@@ -14,7 +14,7 @@
     "build": "vite build",
     "start": "electron .",
     "test": "node --test tests/*.test.cjs",
-    "dist": "npm run build && electron-builder --linux AppImage deb && (cd release && sha256sum substack-studio-*.AppImage substack-studio-*.deb > SHA256SUMS)",
+    "dist": "npm run build && bash scripts/build-release.sh",
     "dist:dir": "npm run build && electron-builder --linux dir",
     "test:e2e": "npm run build && node tests/e2e.cjs"
   },
@@ -32,8 +32,8 @@
     "react-dom": "^19.3.1"
   },
   "build": {
-    "appId": "com.substackstudio.desktop",
-    "productName": "Substack Studio",
+    "appId": "com.writefreelystudio.desktop",
+    "productName": "WriteFreely Studio",
     "copyright": "Copyright © 2026 gallardoalba",
     "directories": {
       "output": "release",
@@ -51,27 +51,27 @@
       ],
       "category": "Office",
       "icon": "icons",
-      "executableName": "substack-studio",
-      "synopsis": "Escribe y publica en Substack sin abrir el navegador",
-      "description": "Editor Markdown de escritorio con portada, imágenes, autoguardado local, borradores y publicación directa en tu newsletter de Substack.",
+      "executableName": "writefreely-studio",
+      "synopsis": "Escribe y publica en WriteFreely sin abrir el navegador",
+      "description": "Editor Markdown de escritorio con autoguardado local y publicación directa en tu blog de WriteFreely.",
       "maintainer": "gallardoalba <gallardoalba@users.noreply.github.com>",
       "desktop": {
         "entry": {
-          "Name": "Substack Studio",
-          "Comment": "Escribe y publica en Substack"
+          "Name": "WriteFreely Studio",
+          "Comment": "Escribe y publica en WriteFreely"
         }
       },
       "syncDesktopName": true
     },
     "appImage": {
-      "artifactName": "substack-studio-${version}-${arch}.${ext}",
+      "artifactName": "writefreely-studio-${version}-${arch}.${ext}",
       "executableArgs": []
     },
     "deb": {
-      "artifactName": "substack-studio-${version}-${arch}.${ext}",
+      "artifactName": "writefreely-studio-${version}-${arch}.${ext}",
       "packageCategory": "editors",
       "fpm": [
-        "build/copyright=/usr/share/doc/substack-studio/copyright"
+        "build/copyright=/usr/share/doc/writefreely-studio/copyright"
       ],
       "recommends": []
     },
@@ -83,5 +83,5 @@
     ]
   },
   "homepage": "https://github.com/gallardoalba/substack-studio",
-  "desktopName": "substack-studio.desktop"
+  "desktopName": "writefreely-studio.desktop"
 }

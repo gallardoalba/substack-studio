@@ -39,7 +39,7 @@ test('getUsage usa el header de autorización y devuelve el consumo', async () =
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ character_count: 120, character_limit: 500000 }));
   });
-  process.env.SUBSTACK_STUDIO_DEEPL_BASE = base;
+  process.env.WRITEFREELY_STUDIO_DEEPL_BASE = base;
   try {
     const usage = await deepl.getUsage('clave:fx');
     assert.deepEqual(usage, { plan: 'Free', characterCount: 120, characterLimit: 500000 });
@@ -47,7 +47,7 @@ test('getUsage usa el header de autorización y devuelve el consumo', async () =
     assert.equal(seen.url, '/v2/usage');
     assert.equal(seen.auth, 'DeepL-Auth-Key clave:fx');
   } finally {
-    delete process.env.SUBSTACK_STUDIO_DEEPL_BASE;
+    delete process.env.WRITEFREELY_STUDIO_DEEPL_BASE;
     server.close();
   }
 });
@@ -67,7 +67,7 @@ test('translateXmlBatch envía XML por lotes de como máximo 20 textos', async (
       })
     );
   });
-  process.env.SUBSTACK_STUDIO_DEEPL_BASE = base;
+  process.env.WRITEFREELY_STUDIO_DEEPL_BASE = base;
   try {
     const inputs = Array.from({ length: 25 }, (_, index) => `<root>Hola ${index}</root>`);
     const output = await deepl.translateXmlBatch('clave:fx', inputs, {
@@ -87,7 +87,7 @@ test('translateXmlBatch envía XML por lotes de como máximo 20 textos', async (
     assert.deepEqual(requests[0].body.ignore_tags, ['code']);
     assert.equal(requests[0].auth, 'DeepL-Auth-Key clave:fx');
   } finally {
-    delete process.env.SUBSTACK_STUDIO_DEEPL_BASE;
+    delete process.env.WRITEFREELY_STUDIO_DEEPL_BASE;
     server.close();
   }
 });
@@ -99,13 +99,13 @@ test('translateXmlBatch omite source_lang si es automático', async () => {
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ translations: [{ text: body.text[0] }] }));
   });
-  process.env.SUBSTACK_STUDIO_DEEPL_BASE = base;
+  process.env.WRITEFREELY_STUDIO_DEEPL_BASE = base;
   try {
     await deepl.translateXmlBatch('clave', ['<root>Hola</root>'], { targetLang: 'DE' });
     assert.equal('source_lang' in body, false);
     assert.equal(body.target_lang, 'DE');
   } finally {
-    delete process.env.SUBSTACK_STUDIO_DEEPL_BASE;
+    delete process.env.WRITEFREELY_STUDIO_DEEPL_BASE;
     server.close();
   }
 });
@@ -125,14 +125,14 @@ test('mapea errores de DeepL a mensajes y códigos claros', async () => {
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify({ message: 'detalle' }));
     });
-    process.env.SUBSTACK_STUDIO_DEEPL_BASE = base;
+    process.env.WRITEFREELY_STUDIO_DEEPL_BASE = base;
     try {
       await assert.rejects(
         () => deepl.getUsage('clave'),
         (error) => error.code === code && error.status === status && /DeepL/.test(error.message)
       );
     } finally {
-      delete process.env.SUBSTACK_STUDIO_DEEPL_BASE;
+      delete process.env.WRITEFREELY_STUDIO_DEEPL_BASE;
       server.close();
     }
   }
@@ -149,7 +149,7 @@ test('translateXmlBatchDetailed envía opciones y devuelve el idioma detectado',
       })
     );
   });
-  process.env.SUBSTACK_STUDIO_DEEPL_BASE = base;
+  process.env.WRITEFREELY_STUDIO_DEEPL_BASE = base;
   try {
     const result = await deepl.translateXmlBatchDetailed('clave:fx', ['<root>Hola</root>'], {
       targetLang: 'EN-US',
@@ -165,7 +165,7 @@ test('translateXmlBatchDetailed envía opciones y devuelve el idioma detectado',
     assert.equal(body.formality, 'prefer_more');
     assert.deepEqual(body.ignore_tags, ['code']);
   } finally {
-    delete process.env.SUBSTACK_STUDIO_DEEPL_BASE;
+    delete process.env.WRITEFREELY_STUDIO_DEEPL_BASE;
     server.close();
   }
 });
@@ -194,7 +194,7 @@ test('reintenta 429 respetando Retry-After y termina con éxito', async () => {
       res.end(JSON.stringify({ translations: [{ text: '<root>Hola</root>' }] }));
     }
   });
-  process.env.SUBSTACK_STUDIO_DEEPL_BASE = base;
+  process.env.WRITEFREELY_STUDIO_DEEPL_BASE = base;
   try {
     const result = await deepl.translateXmlBatch('clave:fx', ['<root>Hola</root>'], {
       targetLang: 'EN-US'
@@ -202,7 +202,7 @@ test('reintenta 429 respetando Retry-After y termina con éxito', async () => {
     assert.equal(result[0], '<root>Hola</root>');
     assert.equal(calls, 2);
   } finally {
-    delete process.env.SUBSTACK_STUDIO_DEEPL_BASE;
+    delete process.env.WRITEFREELY_STUDIO_DEEPL_BASE;
     server.close();
   }
 });
@@ -226,7 +226,7 @@ test('reintenta solo el lote fallido y conserva los lotes anteriores', async () 
       })
     );
   });
-  process.env.SUBSTACK_STUDIO_DEEPL_BASE = base;
+  process.env.WRITEFREELY_STUDIO_DEEPL_BASE = base;
   try {
     const inputs = Array.from({ length: 25 }, (_, index) => `<root>Hola ${index}</root>`);
     const output = await deepl.translateXmlBatch('clave:fx', inputs, { targetLang: 'EN-US' });
@@ -235,7 +235,7 @@ test('reintenta solo el lote fallido y conserva los lotes anteriores', async () 
     assert.equal(output[0], '20:<root>Hola 0</root>:0');
     assert.equal(output[24], '5:<root>Hola 24</root>:4');
   } finally {
-    delete process.env.SUBSTACK_STUDIO_DEEPL_BASE;
+    delete process.env.WRITEFREELY_STUDIO_DEEPL_BASE;
     server.close();
   }
 });
@@ -248,7 +248,7 @@ test('agrupa por bytes UTF-8 además de por número de textos', async () => {
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ translations: body.text.map((text) => ({ text })) }));
   });
-  process.env.SUBSTACK_STUDIO_DEEPL_BASE = base;
+  process.env.WRITEFREELY_STUDIO_DEEPL_BASE = base;
   try {
     const chinese = `<root>${'中'.repeat(10000)}</root>`;
     const output = await deepl.translateXmlBatch('clave:fx', [chinese, chinese, chinese, chinese], {
@@ -257,7 +257,7 @@ test('agrupa por bytes UTF-8 además de por número de textos', async () => {
     assert.equal(output.length, 4);
     assert.deepEqual(requests, [2, 2]);
   } finally {
-    delete process.env.SUBSTACK_STUDIO_DEEPL_BASE;
+    delete process.env.WRITEFREELY_STUDIO_DEEPL_BASE;
     server.close();
   }
 });
@@ -278,7 +278,7 @@ test('getLanguages devuelve idiomas y soporte de tono, con caché', async () => 
       );
     }
   });
-  process.env.SUBSTACK_STUDIO_DEEPL_BASE = base;
+  process.env.WRITEFREELY_STUDIO_DEEPL_BASE = base;
   try {
     const first = await deepl.getLanguages('clave:fx');
     assert.equal(first.source[0].code, 'ES');
@@ -288,7 +288,7 @@ test('getLanguages devuelve idiomas y soporte de tono, con caché', async () => 
     assert.deepEqual(second, first);
     assert.equal(calls, 2, 'la segunda llamada debe salir de la caché');
   } finally {
-    delete process.env.SUBSTACK_STUDIO_DEEPL_BASE;
+    delete process.env.WRITEFREELY_STUDIO_DEEPL_BASE;
     server.close();
   }
 });
@@ -299,7 +299,7 @@ test('la señal de cancelación aborta antes de llamar a la API', async () => {
     calls += 1;
     res.end(JSON.stringify({ translations: [] }));
   });
-  process.env.SUBSTACK_STUDIO_DEEPL_BASE = base;
+  process.env.WRITEFREELY_STUDIO_DEEPL_BASE = base;
   const controller = new AbortController();
   controller.abort();
   try {
@@ -314,7 +314,7 @@ test('la señal de cancelación aborta antes de llamar a la API', async () => {
     );
     assert.equal(calls, 0);
   } finally {
-    delete process.env.SUBSTACK_STUDIO_DEEPL_BASE;
+    delete process.env.WRITEFREELY_STUDIO_DEEPL_BASE;
     server.close();
   }
 });

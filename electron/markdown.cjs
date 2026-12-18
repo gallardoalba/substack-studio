@@ -29,6 +29,8 @@ const IMAGE_LINE = /^!\[([^\]]*)\]\(((?:[^()]|\([^()]*\))+)\)\s*$/;
 const IMAGE_LINE_REF = /^!\[([^\]]*)\]\[([^\]]*)\]\s*$/;
 const IMAGE_ANY = /!\[([^\]]*)\]\(((?:[^()]|\([^()]*\))+)\)|!\[([^\]]*)\]\[([^\]]*)\]/g;
 const INLINE_CODE = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g;
+const HTML_IMAGE_SRC =
+  /<img\b[^>]*\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
 const REF_DEF = /^ {0,3}\[([^\]]+)\]:\s*(?:<([^>]+)>|(\S+))(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*$/;
 const HEADING = /^(#{1,6})\s+(.*)$/;
 const RULE = /^(-{3,}|\*{3,}|_{3,})$/;
@@ -153,6 +155,62 @@ function extractInlineImages(text, references = {}) {
   return { text: rebuilt.trim(), images };
 }
 
+function findLocalImageReferences(markdown) {
+  const lines = String(markdown ?? '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n');
+  const references = {};
+  let fence = null;
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (fence) {
+      if (fence.test(trimmed)) fence = null;
+      continue;
+    }
+    const fenceStart = /^(`{3,}|~{3,})/.exec(trimmed);
+    if (fenceStart) {
+      fence = new RegExp(`^${fenceStart[1][0]}{${fenceStart[1].length},}\\s*$`);
+      continue;
+    }
+    const refDef = REF_DEF.exec(rawLine);
+    if (refDef && !refDef[1].startsWith('^')) {
+      references[normalizeRef(refDef[1])] = refDef[2] || refDef[3];
+    }
+  }
+
+  const local = [];
+  fence = null;
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (fence) {
+      if (fence.test(trimmed)) fence = null;
+      continue;
+    }
+    const fenceStart = /^(`{3,}|~{3,})/.exec(trimmed);
+    if (fenceStart) {
+      fence = new RegExp(`^${fenceStart[1][0]}{${fenceStart[1].length},}\\s*$`);
+      continue;
+    }
+    if (REF_DEF.test(rawLine)) continue;
+    const { images } = extractInlineImages(rawLine, references);
+    for (const image of images) {
+      const source = String(image.src || '').trim().replace(/^<|>$/g, '');
+      if (!source || /^https?:\/\//i.test(source) || /^\/\//.test(source)) continue;
+      local.push(source);
+    }
+    const withoutInlineCode = rawLine.replace(INLINE_CODE, (match) => ' '.repeat(match.length));
+    for (const match of withoutInlineCode.matchAll(HTML_IMAGE_SRC)) {
+      const source = String(match[1] || match[2] || match[3] || '')
+        .trim()
+        .replace(/^<|>$/g, '');
+      if (!source || /^https?:\/\//i.test(source) || /^\/\//.test(source)) continue;
+      local.push(source);
+    }
+  }
+  return [...new Set(local)];
+}
+
 function captionedImage(url, alt = '', references = {}) {
   const content = [{ type: 'image2', attrs: { src: url } }];
   const label = String(alt || '').trim();
@@ -187,12 +245,12 @@ function buildWarnings(report) {
   }
   if (report.skippedHtml.length) {
     warnings.push(
-      `Se omitieron ${report.skippedHtml.length} línea(s) de HTML; Substack lo publicaría como texto literal.`
+      `Se omitieron ${report.skippedHtml.length} línea(s) de HTML; WriteFreely lo publicaría como texto literal.`
     );
   }
   if (report.tables.length) {
     warnings.push(
-      `Substack no admite tablas nativas: ${report.tables.length} tabla(s) se enviaron como bloque de código.`
+      `WriteFreely no admite tablas nativas: ${report.tables.length} tabla(s) se enviaron como bloque de código.`
     );
   }
   if (report.extraPaywalls) {
@@ -548,5 +606,6 @@ module.exports = {
   slugify,
   isValidSlug,
   normalizeRef,
+  findLocalImageReferences,
   PLACEHOLDER_ALT
 };

@@ -39,8 +39,8 @@ export default function Sidebar({
             <FeatherIcon width={18} height={18} />
           </div>
           <div className="brand-text">
-            <strong>Substack Studio</strong>
-            <span>Tu newsletter, en el escritorio</span>
+            <strong>WriteFreely Studio</strong>
+            <span>Tu blog, en el escritorio</span>
           </div>
         </div>
         <button
@@ -116,11 +116,7 @@ export default function Sidebar({
                   <span className="dot-sep">·</span>
                   <span className="article-item-status">
                     {STATUS_LABELS[status] || STATUS_LABELS.local}
-                    {hasLocalChanges
-                      ? ' · cambios sin sincronizar'
-                      : item.hasUnpublishedChanges
-                        ? ' · cambios sin publicar'
-                        : ''}
+                    {hasLocalChanges ? ' · cambios sin sincronizar' : ''}
                   </span>
                 </div>
               </button>
@@ -144,7 +140,7 @@ export default function Sidebar({
           <strong>
             {settings?.connected ? settings.publicationName || 'Publicación conectada' : 'Sin conexión'}
           </strong>
-          <span>{settings?.connected ? 'Cuenta de Substack conectada' : 'Conectar para publicar'}</span>
+          <span>{settings?.connected ? 'Cuenta de WriteFreely conectada' : 'Conectar para publicar'}</span>
         </span>
         <SettingsIcon width={17} height={17} />
       </button>

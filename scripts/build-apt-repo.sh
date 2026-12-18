@@ -41,13 +41,13 @@ gzip -9 -c "$packages_dir/Packages" > "$packages_dir/Packages.gz"
 
 release_dir="$out_dir/dists/$dist"
 {
-  echo "Origin: Substack Studio"
-  echo "Label: Substack Studio"
+  echo "Origin: WriteFreely Studio"
+  echo "Label: WriteFreely Studio"
   echo "Suite: $dist"
   echo "Codename: $dist"
   echo "Architectures: $arch"
   echo "Components: $component"
-  echo "Description: Official Substack Studio APT repository"
+  echo "Description: Official WriteFreely Studio APT repository"
   echo "Date: $(LC_ALL=C date -Ru)"
   echo "SHA256:"
   for rel in "$component/binary-$arch/Packages" "$component/binary-$arch/Packages.gz"; do

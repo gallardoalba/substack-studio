@@ -22,7 +22,7 @@ test('la huella de sincronización es estable y detecta cambios de contenido', a
   assert.equal(first, rendererFingerprint(base));
   assert.notEqual(first, fingerprintArticle({ ...base, markdown: 'Texto distinto' }));
   assert.notEqual(first, fingerprintArticle({ ...base, slug: 'otro-slug' }));
-  assert.notEqual(first, fingerprintArticle({ ...base, coverPath: 'assets/a.png' }));
+  assert.equal(first, fingerprintArticle({ ...base, coverPath: 'assets/a.png' }));
   assert.equal(first.length, 32);
   const legacy = legacyFingerprintArticle(base);
   assert.equal(matchesStoredFingerprint(base, legacy), true);

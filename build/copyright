@@ -1,5 +1,5 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
-Upstream-Name: Substack Studio
+Upstream-Name: WriteFreely Studio
 Upstream-Contact: gallardoalba <gallardoalba@users.noreply.github.com>
 Source: https://github.com/gallardoalba/substack-studio
 
@@ -24,7 +24,7 @@ License: MIT
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  SOFTWARE.
 
-Files: opt/Substack Studio/LICENSE.electron.txt opt/Substack Studio/LICENSES.chromium.html
+Files: opt/WriteFreely Studio/LICENSE.electron.txt opt/WriteFreely Studio/LICENSES.chromium.html
  Copyright: Electron contributors, Chromium contributors
  License: MIT and BSD-3-Clause and others
  See the bundled license files in the installed application directory.

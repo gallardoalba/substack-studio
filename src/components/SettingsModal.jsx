@@ -6,16 +6,17 @@ import { CheckIcon } from './Icons'
 export default function SettingsModal({
   settings,
   appInfo,
-  initialTab = 'substack',
+  initialTab = 'writefreely',
   onClose,
   onConnected,
   onDisconnected,
   onSettingsChange,
   onOpenExternal
 }) {
-  const [url, setUrl] = useState(settings?.publicationUrl || '')
-  const [cookie, setCookie] = useState('')
-  const [showCookie, setShowCookie] = useState(false)
+  const [url, setUrl] = useState(settings?.instanceUrl || '')
+  const [token, setToken] = useState('')
+  const [showToken, setShowToken] = useState(false)
+  const [collectionAlias, setCollectionAlias] = useState(settings?.collectionAlias || '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [showForm, setShowForm] = useState(!settings?.connected)
@@ -32,10 +33,6 @@ export default function SettingsModal({
   const [mastodonError, setMastodonError] = useState('')
   const [showMastodonForm, setShowMastodonForm] = useState(!settings?.mastodonConnected)
   const [activeTab, setActiveTab] = useState(initialTab)
-  const [substackLoginOpen, setSubstackLoginOpen] = useState(false)
-  const [magicLink, setMagicLink] = useState('')
-  const [loginChecking, setLoginChecking] = useState(false)
-  const [loginFeedback, setLoginFeedback] = useState('')
 
   useEffect(() => {
     let cancelled = false
@@ -65,80 +62,6 @@ export default function SettingsModal({
       cancelled = true
     }
   }, [settings?.deeplConnected, deeplUsage])
-
-  useEffect(() => {
-    api.onSubstackLogin((result) => {
-      setSubstackLoginOpen(false)
-      setMagicLink('')
-      setLoginFeedback('')
-      if (result && result.ok && result.settings) {
-        setCookie('')
-        onConnected(result.settings)
-      } else if (result && result.cancelled) {
-        setLoginFeedback(result.message || 'Inicio de sesión cancelado.')
-      } else {
-        setLoginFeedback((result && result.message) || 'No se pudo iniciar sesión en Substack.')
-      }
-    })
-    return () => {
-      api.onSubstackLogin(null)
-      api.cancelSubstackLogin().catch(() => {})
-    }
-  }, [onConnected])
-
-  async function handleOpenSubstackLogin() {
-    setError('')
-    if (!url.trim()) {
-      setError('Escribe primero la URL de tu publicación de Substack.')
-      return
-    }
-    try {
-      await api.loginSubstack(url)
-      setLoginFeedback('')
-      setSubstackLoginOpen(true)
-    } catch (err) {
-      setError(err.message || 'No se pudo abrir la ventana de inicio de sesión.')
-    }
-  }
-
-  async function handleCancelSubstackLogin() {
-    try {
-      await api.cancelSubstackLogin()
-    } catch {
-      // Si la ventana ya se cerró, no hay nada que cancelar.
-    }
-    setSubstackLoginOpen(false)
-    setLoginFeedback('')
-  }
-
-  async function handleCheckSubstackLogin() {
-    setLoginChecking(true)
-    setError('')
-    setLoginFeedback('Comprobando sesión en la ventana y en Firefox…')
-    try {
-      const result = await api.checkSubstackLogin()
-      if (result && result.connected) return
-      setLoginFeedback((result && result.message) || 'No se pudo comprobar la sesión.')
-    } catch (err) {
-      setLoginFeedback(err.message || 'No se pudo comprobar la sesión.')
-    } finally {
-      setLoginChecking(false)
-    }
-  }
-
-  async function handleOpenMagicLink() {
-    if (!magicLink.trim()) {
-      setError('Pega el enlace de acceso que recibiste por email.')
-      return
-    }
-    setError('')
-    try {
-      await api.openSubstackLoginUrl(magicLink.trim())
-      setMagicLink('')
-    } catch (err) {
-      setError(err.message || 'No se pudo abrir el enlace de acceso.')
-    }
-  }
 
   async function handleConnectDeepL() {
     setDeeplError('')
@@ -241,20 +164,24 @@ export default function SettingsModal({
     event.preventDefault()
     setError('')
     if (!url.trim()) {
-      setError('Escribe la URL de tu publicación de Substack.')
+      setError('Escribe la URL de tu instancia de WriteFreely.')
       return
     }
-    if (!cookie.trim()) {
-      setError('Pega el valor de la cookie connect.sid.')
+    if (!token.trim()) {
+      setError('Pega tu token de acceso de WriteFreely.')
       return
     }
     setBusy(true)
     try {
-      const next = await api.connect({ publicationUrl: url, cookie })
-      setCookie('')
+      const next = await api.connect({
+        instanceUrl: url,
+        token,
+        collectionAlias
+      })
+      setToken('')
       onConnected(next)
     } catch (err) {
-      setError(err.message || 'No se pudo conectar con Substack.')
+      setError(err.message || 'No se pudo conectar con WriteFreely.')
     } finally {
       setBusy(false)
     }
@@ -265,7 +192,7 @@ export default function SettingsModal({
     setBusy(true)
     try {
       const next = await api.disconnect()
-      setCookie('')
+      setToken('')
       setShowForm(true)
       onDisconnected(next)
     } catch (err) {
@@ -282,11 +209,11 @@ export default function SettingsModal({
   return (
     <Modal
       title="Ajustes de conexión"
-      subtitle="Configura Substack, DeepL y Mastodon. Los secretos se guardan solo en este equipo."
+      subtitle="Configura WriteFreely, DeepL y Mastodon. Los secretos se guardan solo en este equipo."
       onClose={modalBusy ? () => {} : onClose}
       width={620}
       footer={
-        activeTab !== 'substack' ? (
+        activeTab !== 'writefreely' ? (
           <button type="button" className="primary-btn" onClick={onClose} disabled={modalBusy}>
             Volver al editor
           </button>
@@ -300,7 +227,7 @@ export default function SettingsModal({
                 onClick={() => {
                   setShowForm(false)
                   setError('')
-                  setCookie('')
+                  setToken('')
                 }}
               >
                 Cancelar
@@ -320,7 +247,7 @@ export default function SettingsModal({
               {busy ? 'Desconectando…' : 'Desconectar'}
             </button>
             <button type="button" className="secondary-btn" onClick={() => setShowForm(true)}>
-              Cambiar cookie
+              Cambiar token
             </button>
             <button type="button" className="primary-btn" onClick={onClose}>
               Volver al editor
@@ -332,13 +259,13 @@ export default function SettingsModal({
       {settings?.decryptionFailed ? (
         <div className="settings-warning" role="alert">
           No se pudieron descifrar algunos secretos guardados con el llavero del sistema. Vuelve a
-          introducir la cookie, la clave de DeepL o el token de Mastodon que necesites; los demás
+          introducir el token de WriteFreely, la clave de DeepL o el token de Mastodon que necesites; los demás
           secretos no se borrarán.
         </div>
       ) : null}
       <div className="settings-tabs" role="tablist" aria-label="Servicios">
         {[
-          { id: 'substack', label: 'Substack', connected: Boolean(settings?.connected) },
+          { id: 'writefreely', label: 'WriteFreely', connected: Boolean(settings?.connected) },
           { id: 'deepl', label: 'DeepL', connected: Boolean(settings?.deeplConnected) },
           { id: 'mastodon', label: 'Mastodon', connected: Boolean(settings?.mastodonConnected) }
         ].map((tab) => (
@@ -357,7 +284,7 @@ export default function SettingsModal({
         ))}
       </div>
 
-      {activeTab === 'substack' ? (
+      {activeTab === 'writefreely' ? (
         connected && !showForm ? (
         <div className="connected-card">
           <div className="connected-icon">
@@ -365,10 +292,10 @@ export default function SettingsModal({
           </div>
           <div>
             <h3>{settings.publicationName || 'Publicación conectada'}</h3>
-            <p className="connected-url">{settings.publicationUrl}</p>
+            <p className="connected-url">{settings.instanceUrl}</p>
             <p className="muted">
-              Cookie guardada {settings.encrypted ? 'cifrada con el llavero del sistema' : 'en un archivo local con permisos restringidos (0600)'}.
-              Caduca cada 2–4 semanas; si deja de funcionar, vuelve a copiar connect.sid.
+              Token guardado {settings.encrypted ? 'cifrado con el llavero del sistema' : 'en un archivo local con permisos restringidos (0600)'}.
+              Solo se envía a tu instancia de WriteFreely.
             </p>
           </div>
         </div>
@@ -376,100 +303,35 @@ export default function SettingsModal({
         <form id="settings-form" className="settings-form" onSubmit={handleSubmit}>
           {connected ? (
             <div className="inline-success">
-              <CheckIcon width={15} height={15} /> Conectado a {settings.publicationName || settings.publicationUrl}.
-              Pega una cookie nueva solo si quieres reconectar.
+              <CheckIcon width={15} height={15} /> Conectado a {settings.publicationName || settings.instanceUrl}.
+              Pega un token nuevo solo si quieres reconectar.
             </div>
           ) : null}
 
           <div className="form-field">
-            <label htmlFor="publication-url">URL de tu publicación</label>
+            <label htmlFor="publication-url">URL de tu instancia</label>
             <input
               id="publication-url"
               type="text"
               value={url}
               onChange={(event) => setUrl(event.target.value)}
-              placeholder="https://tu-publicacion.substack.com"
+              placeholder="https://writefreely.example"
               disabled={busy}
               spellCheck={false}
               autoComplete="off"
             />
-            <span className="field-hint">También sirve tu dominio personalizado si lo tienes configurado.</span>
-          </div>
-
-          <div className="substack-login-box">
-            <div className="substack-login-text">
-              <strong>Iniciar sesión sin copiar la cookie</strong>
-              <span className="muted">
-                Abre una ventana de Substack; al entrar con contraseña o proveedor, la app guarda la cookie
-                automáticamente. Si usas enlace mágico por email, pégalo en la ventana.
-              </span>
-            </div>
-            {substackLoginOpen ? (
-              <div className="login-waiting-wrap">
-                <div className="login-waiting">
-                  <span>Esperando inicio de sesión…</span>
-                  <button
-                    type="button"
-                    className="secondary-btn small"
-                    onClick={handleCheckSubstackLogin}
-                    disabled={busy || loginChecking}
-                  >
-                    {loginChecking ? 'Comprobando…' : 'Comprobar ahora'}
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary-btn small"
-                    onClick={handleCancelSubstackLogin}
-                    disabled={busy}
-                  >
-                    Cancelar
-                  </button>
-                </div>
-                <div className="magic-link-row">
-                  <input
-                    type="text"
-                    value={magicLink}
-                    onChange={(event) => setMagicLink(event.target.value)}
-                    placeholder="Si recibiste un enlace por email, pégalo aquí"
-                    aria-label="Enlace de acceso de Substack"
-                    disabled={busy}
-                    spellCheck={false}
-                  />
-                  <button
-                    type="button"
-                    className="secondary-btn small"
-                    onClick={handleOpenMagicLink}
-                    disabled={busy || !magicLink.trim()}
-                  >
-                    Abrir enlace
-                  </button>
-                </div>
-                <p className="login-feedback">
-                  {loginFeedback ||
-                    'Si abres el enlace de acceso en Firefox, la cookie se importará automáticamente al detectarla.'}
-                </p>
-              </div>
-            ) : (
-              <button
-                type="button"
-                className="secondary-btn"
-                onClick={handleOpenSubstackLogin}
-                disabled={busy}
-              >
-                Iniciar sesión en Substack
-              </button>
-            )}
+            <span className="field-hint">Puede ser writefreely.org o tu servidor propio.</span>
           </div>
 
           <div className="form-field">
-            <label htmlFor="cookie-input">Cookie de sesión connect.sid</label>
+            <label htmlFor="token-input">Token de acceso</label>
             <div className="cookie-field">
               <input
-                id="cookie-input"
-                type={showCookie ? 'text' : 'password'}
-                value={cookie}
-                onChange={(event) => setCookie(event.target.value)}
-                placeholder="s%3A…"
+                id="token-input"
+                type={showToken ? 'text' : 'password'}
+                value={token}
+                onChange={(event) => setToken(event.target.value)}
+                placeholder="Pega tu token"
                 disabled={busy}
                 spellCheck={false}
                 autoComplete="off"
@@ -477,32 +339,36 @@ export default function SettingsModal({
               <button
                 type="button"
                 className="cookie-toggle"
-                onClick={() => setShowCookie((value) => !value)}
+                onClick={() => setShowToken((value) => !value)}
                 disabled={busy}
               >
-                {showCookie ? 'Ocultar' : 'Mostrar'}
+                {showToken ? 'Ocultar' : 'Mostrar'}
               </button>
             </div>
           </div>
 
-          <div className="cookie-help">
-            <p className="cookie-help-title">¿Dónde consigo la cookie?</p>
-            <ol>
-              <li>Abre tu publicación en el navegador con tu sesión iniciada.</li>
-              <li>
-                Pulsa <kbd>F12</kbd> → <strong>Aplicación</strong> (Chrome, Brave, Edge) o{' '}
-                <strong>Almacenamiento</strong> (Firefox) → <strong>Cookies</strong>.
-              </li>
-              <li>Selecciona el dominio de tu publicación y copia el valor de <code>connect.sid</code>.</li>
-              <li>Pégalo arriba. Empieza por <code>s%3A</code> y es largo.</li>
-            </ol>
+          <div className="form-field">
+            <label htmlFor="collection-alias">Alias del blog (opcional)</label>
+            <input
+              id="collection-alias"
+              type="text"
+              value={collectionAlias}
+              onChange={(event) => setCollectionAlias(event.target.value)}
+              placeholder="mi-blog"
+              disabled={busy}
+              spellCheck={false}
+              autoComplete="off"
+            />
+            <span className="field-hint">
+              Déjalo vacío para usar el primer blog disponible o publicar como entrada independiente.
+            </span>
           </div>
 
           {error ? <div className="form-error">{error}</div> : null}
 
           <p className="security-note">
-            La cookie funciona como tu contraseña de sesión. Solo se guarda en este equipo y solo se envía a tu
-            publicación de Substack. Nunca se muestra de vuelta en la interfaz.
+            El token funciona como tu contraseña de API. Solo se guarda en este equipo y solo se envía a tu
+            instancia de WriteFreely. Nunca se muestra de vuelta en la interfaz.
           </p>
         </form>
         )

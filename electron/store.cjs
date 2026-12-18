@@ -2,21 +2,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg', '.bmp']);
-const MIME_TO_EXT = {
-  'image/png': '.png',
-  'image/jpeg': '.jpg',
-  'image/jpg': '.jpg',
-  'image/gif': '.gif',
-  'image/webp': '.webp',
-  'image/avif': '.avif',
-  'image/svg+xml': '.svg',
-  'image/bmp': '.bmp'
-};
-const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 
 function userDataDir() {
-  if (process.env.SUBSTACK_STUDIO_USER_DATA) return process.env.SUBSTACK_STUDIO_USER_DATA;
+  if (process.env.WRITEFREELY_STUDIO_USER_DATA) return process.env.WRITEFREELY_STUDIO_USER_DATA;
   const { app } = require('electron');
   return app.getPath('userData');
 }
@@ -81,8 +69,13 @@ function listArticles() {
   for (const entry of fs.readdirSync(dir)) {
     if (!entry.endsWith('.json')) continue;
     try {
-      const article = JSON.parse(fs.readFileSync(path.join(dir, entry), 'utf8'));
-      if (article && typeof article.id === 'string') articles.push(article);
+      const file = path.join(dir, entry);
+      const article = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (article && typeof article.id === 'string') {
+        const migrated = migrateLegacySubstackArticle(article);
+        if (migrated.changed) writeFileAtomicSync(file, JSON.stringify(migrated.article, null, 2), { mode: 0o600 });
+        articles.push(migrated.article);
+      }
     } catch {
       // Ignore corrupt files instead of blocking the whole library.
     }
@@ -100,8 +93,8 @@ function writeArticle(article) {
 }
 
 const SYNC_FIELDS = [
-  'substackId',
-  'substackPublicationUrl',
+  'writeFreelyId',
+  'writeFreelyPublicationUrl',
   'remoteUpdatedAt',
   'status',
   'editUrl',
@@ -110,12 +103,38 @@ const SYNC_FIELDS = [
   'coverUrl',
   'lastSyncedAt',
   'syncedFingerprint',
-  'hasUnpublishedChanges',
+  'writeFreelyFingerprint',
   'slugConflict',
   'mastodonUrl',
   'mastodonStatusId',
   'mastodonPostedAt'
 ];
+
+function migrateLegacySubstackArticle(article) {
+  if (!article || typeof article !== 'object') return { article, changed: false };
+  const hasLegacyFields =
+    Object.prototype.hasOwnProperty.call(article, 'substackId') ||
+    Object.prototype.hasOwnProperty.call(article, 'substackPublicationUrl');
+  if (!hasLegacyFields) return { article, changed: false };
+
+  const migrated = { ...article };
+  delete migrated.substackId;
+  delete migrated.substackPublicationUrl;
+  delete migrated.coverUrl;
+
+  if (!migrated.writeFreelyId) {
+    migrated.status = 'local';
+    migrated.publishedUrl = '';
+    migrated.editUrl = '';
+    migrated.publishedAt = null;
+    migrated.remoteUpdatedAt = '';
+    migrated.lastSyncedAt = '';
+    migrated.syncedFingerprint = '';
+    migrated.hasUnpublishedChanges = false;
+    migrated.slugConflict = false;
+  }
+  return { article: migrated, changed: true };
+}
 
 function readArticleFile(file) {
   try {
@@ -128,7 +147,7 @@ function readArticleFile(file) {
 function saveArticle(article) {
   if (!article || typeof article !== 'object') throw new Error('Artículo no válido.');
   const now = new Date().toISOString();
-  const normalized = {
+  const normalized = migrateLegacySubstackArticle({
     ...article,
     id: String(article.id),
     title: String(article.title ?? ''),
@@ -141,10 +160,15 @@ function saveArticle(article) {
     createdAt: article.createdAt || now,
     updatedAt: article.updatedAt || now,
     rev: Number.isFinite(Number(article.rev)) ? Number(article.rev) : 0
-  };
+  }).article;
 
-  const existing = readArticleFile(articleFile(normalized.id));
+  let existing = readArticleFile(articleFile(normalized.id));
   if (existing) {
+    const migratedExisting = migrateLegacySubstackArticle(existing);
+    existing = migratedExisting.article;
+    if (migratedExisting.changed) {
+      writeArticle(existing);
+    }
     const existingRev = Number(existing.rev || 0);
     if (existingRev > normalized.rev) {
       // Llegó una escritura obsoleta después de una más reciente: no la aplicamos.
@@ -166,7 +190,8 @@ function updateArticleFields(id, fields) {
   } catch {
     throw new Error('No se encontró el artículo local.');
   }
-  return writeArticle({ ...current, ...fields });
+  const migrated = migrateLegacySubstackArticle(current);
+  return writeArticle({ ...migrated.article, ...fields });
 }
 
 function pruneUnusedAssets() {
@@ -213,66 +238,6 @@ function deleteArticle(id) {
   }
   const { removed } = pruneUnusedAssets();
   return { ok: true, removedAssets: removed };
-}
-
-function sanitizeBaseName(name) {
-  const base = path.basename(String(name || 'imagen'));
-  const ext = path.extname(base).toLowerCase();
-  let stem = path.basename(base, path.extname(base));
-  stem = stem
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-zA-Z0-9._-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40);
-  if (!stem) stem = 'imagen';
-  return `${stem}${ext}`;
-}
-
-function storedName(originalName) {
-  return `${Date.now()}-${crypto.randomBytes(4).toString('hex')}-${sanitizeBaseName(originalName)}`;
-}
-
-let imageUrlCache = null;
-
-function imageCacheFile() {
-  return path.join(userDataDir(), 'image-cache.json');
-}
-
-function loadImageCache() {
-  if (imageUrlCache) return imageUrlCache;
-  try {
-    const parsed = JSON.parse(fs.readFileSync(imageCacheFile(), 'utf8'));
-    imageUrlCache = parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    imageUrlCache = {};
-  }
-  return imageUrlCache;
-}
-
-function imageFileHash(filePath) {
-  const bytes = fs.readFileSync(filePath);
-  return crypto.createHash('sha256').update(bytes).digest('hex');
-}
-
-function getCachedImageUrlByKey(key) {
-  const cache = loadImageCache();
-  return typeof cache[key] === 'string' ? cache[key] : null;
-}
-
-function setCachedImageUrlByKey(key, url) {
-  try {
-    const cache = loadImageCache();
-    cache[key] = url;
-    const entries = Object.entries(cache);
-    if (entries.length > 500) {
-      for (const [oldKey] of entries.slice(0, entries.length - 500)) delete cache[oldKey];
-    }
-    const target = imageCacheFile();
-    writeFileAtomicSync(target, JSON.stringify(cache, null, 2), { mode: 0o600 });
-  } catch {
-    // La caché de URLs es una optimización best-effort.
-  }
 }
 
 function pruneOldBackups(articleId, keep = 30) {
@@ -356,51 +321,6 @@ function saveBackup(article) {
   return { fileName, backedUpAt: now.toISOString() };
 }
 
-function importImageFile(sourcePath) {
-  const resolved = path.resolve(String(sourcePath || ''));
-  let stat;
-  try {
-    stat = fs.statSync(resolved);
-  } catch {
-    throw new Error('No se encontró la imagen seleccionada.');
-  }
-  if (!stat.isFile()) throw new Error('La ruta seleccionada no es un archivo.');
-  if (stat.size > MAX_IMAGE_BYTES) throw new Error('La imagen supera los 25 MB permitidos.');
-  const ext = path.extname(resolved).toLowerCase();
-  if (!IMAGE_EXTENSIONS.has(ext)) {
-    throw new Error('Formato de imagen no admitido. Usa PNG, JPG, GIF, WEBP, AVIF o SVG.');
-  }
-  ensureDir(assetsDir());
-  const name = storedName(path.basename(resolved));
-  fs.copyFileSync(resolved, path.join(assetsDir(), name));
-  return { relPath: `assets/${name}`, name: path.basename(resolved), size: stat.size };
-}
-
-function importImageBuffer({ name, mime, data }) {
-  let ext = path.extname(String(name || '')).toLowerCase();
-  if (!IMAGE_EXTENSIONS.has(ext)) ext = MIME_TO_EXT[String(mime || '').toLowerCase()] || '';
-  if (!IMAGE_EXTENSIONS.has(ext)) {
-    throw new Error('Formato de imagen no admitido. Usa PNG, JPG, GIF, WEBP, AVIF o SVG.');
-  }
-  const buffer = Buffer.from(data);
-  if (!buffer.length) throw new Error('La imagen está vacía.');
-  if (buffer.length > MAX_IMAGE_BYTES) throw new Error('La imagen supera los 25 MB permitidos.');
-  ensureDir(assetsDir());
-  const fileName = storedName(`imagen${ext}`);
-  fs.writeFileSync(path.join(assetsDir(), fileName), buffer);
-  return { relPath: `assets/${fileName}`, name: `imagen${ext}`, size: buffer.length };
-}
-
-function resolveMediaPath(relPath) {
-  const root = userDataDir();
-  const cleaned = String(relPath || '').replace(/^\/+/, '');
-  const resolved = path.resolve(root, cleaned);
-  if (resolved !== root && !resolved.startsWith(root + path.sep)) {
-    return null;
-  }
-  return resolved;
-}
-
 module.exports = {
   userDataDir,
   articlesDir,
@@ -413,12 +333,5 @@ module.exports = {
   deleteArticle,
   saveBackup,
   getLatestBackup,
-  imageFileHash,
-  getCachedImageUrlByKey,
-  setCachedImageUrlByKey,
-  pruneUnusedAssets,
-  importImageFile,
-  importImageBuffer,
-  resolveMediaPath,
-  IMAGE_EXTENSIONS
+  pruneUnusedAssets
 };

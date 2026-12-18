@@ -447,7 +447,7 @@ export default function TranslateModal({
               />
               <span>
                 <strong>Crear un artículo nuevo</strong>
-                <small>Se crea una copia traducida en local sin enlace a Substack. El artículo original no cambia.</small>
+                <small>Se crea una copia traducida en local sin enlace a WriteFreely. El artículo original no cambia.</small>
               </span>
             </label>
             <label className={`mode-card ${mode === 'replace' ? 'selected' : ''}`}>

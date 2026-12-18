@@ -78,19 +78,19 @@ function readRecord() {
 function load() {
   if (cache) return cache;
   const record = readRecord();
-  const cookie = readSecret(record, 'cookieEnc', 'cookie');
+  const token = readSecret(record, 'tokenEnc', 'token');
   const deeplKey = readSecret(record, 'deeplKeyEnc', 'deeplKey');
   const mastodonToken = readSecret(record, 'mastodonTokenEnc', 'mastodonToken');
   const decryptFailed = new Set();
-  if (cookie.failed) decryptFailed.add('cookie');
+  if (token.failed) decryptFailed.add('token');
   if (deeplKey.failed) decryptFailed.add('deeplKey');
   if (mastodonToken.failed) decryptFailed.add('mastodonToken');
   cache = {
-    publicationUrl: String(record.publicationUrl || ''),
+    instanceUrl: String(record.instanceUrl || ''),
     publicationName: String(record.publicationName || ''),
-    publicationId: record.publicationId ? Number(record.publicationId) : null,
-    userId: record.userId ? Number(record.userId) : null,
-    cookie: cookie.value,
+    collectionAlias: String(record.collectionAlias || ''),
+    username: String(record.username || ''),
+    token: token.value,
     deeplKey: deeplKey.value,
     mastodonInstanceUrl: String(record.mastodonInstanceUrl || ''),
     mastodonToken: mastodonToken.value,
@@ -112,10 +112,10 @@ function persist(settings, options = {}) {
     settings._decryptFailed instanceof Set ? settings._decryptFailed : new Set();
   const nextDecryptFailed = new Set();
   const record = {
-    publicationUrl: settings.publicationUrl || '',
+    instanceUrl: settings.instanceUrl || '',
     publicationName: settings.publicationName || '',
-    publicationId: settings.publicationId || null,
-    userId: settings.userId || null
+    collectionAlias: settings.collectionAlias || '',
+    username: settings.username || ''
   };
   const persistSecret = (key, encKey, plainKey) => {
     const value = settings[key];
@@ -131,7 +131,7 @@ function persist(settings, options = {}) {
       nextDecryptFailed.add(key);
     }
   };
-  persistSecret('cookie', 'cookieEnc', 'cookie');
+  persistSecret('token', 'tokenEnc', 'token');
   persistSecret('deeplKey', 'deeplKeyEnc', 'deeplKey');
   record.mastodonInstanceUrl = settings.mastodonInstanceUrl || '';
   record.mastodonAccountId = settings.mastodonAccountId || '';
@@ -155,11 +155,11 @@ function persist(settings, options = {}) {
     fs.chmodSync(target, 0o600);
   } catch {}
   cache = {
-    publicationUrl: record.publicationUrl,
+    instanceUrl: record.instanceUrl,
     publicationName: record.publicationName,
-    publicationId: record.publicationId,
-    userId: record.userId,
-    cookie: settings.cookie || '',
+    collectionAlias: record.collectionAlias,
+    username: record.username,
+    token: settings.token || '',
     deeplKey: settings.deeplKey || '',
     mastodonInstanceUrl: record.mastodonInstanceUrl,
     mastodonToken: settings.mastodonToken || '',
@@ -173,14 +173,14 @@ function persist(settings, options = {}) {
 }
 
 function patchSettings(changes) {
-  const touchedSecrets = ['cookie', 'deeplKey', 'mastodonToken'].filter((key) =>
+  const touchedSecrets = ['token', 'deeplKey', 'mastodonToken'].filter((key) =>
     Object.prototype.hasOwnProperty.call(changes, key)
   );
   return persist({ ...load(), ...changes }, { touchedSecrets });
 }
 
 function isConnected(settings) {
-  return Boolean(settings.publicationUrl && settings.cookie && settings.publicationId && settings.userId);
+  return Boolean(settings.instanceUrl && settings.token && settings.username);
 }
 
 function publicSettings() {
@@ -188,12 +188,12 @@ function publicSettings() {
   const record = readRecord();
   return {
     connected: isConnected(settings),
-    publicationUrl: settings.publicationUrl,
+    instanceUrl: settings.instanceUrl,
     publicationName: settings.publicationName,
-    publicationId: settings.publicationId,
-    userId: settings.userId,
-    hasCookie: Boolean(settings.cookie),
-    encrypted: Boolean(settings.cookie) ? Boolean(record.cookieEnc) : false,
+    collectionAlias: settings.collectionAlias,
+    username: settings.username,
+    hasToken: Boolean(settings.token),
+    encrypted: Boolean(settings.token) ? Boolean(record.tokenEnc) : false,
     storageBackend: getStorageBackend(),
     deeplConnected: Boolean(settings.deeplKey),
     deeplPlan: settings.deeplKey ? deepl.currentPlan(settings.deeplKey) : null,
@@ -211,33 +211,25 @@ function publicSettings() {
   };
 }
 
-async function connect({ publicationUrl, cookie }) {
-  const verified = await api.verifyConnection({ publicationUrl, cookie });
-  let name = verified.publicationName;
-  if (!name) {
-    try {
-      name = new URL(verified.publicationUrl).hostname.replace(/\.substack\.com$/i, '');
-    } catch {
-      name = verified.publicationUrl;
-    }
-  }
+async function connect({ instanceUrl, token, collectionAlias }) {
+  const verified = await api.verifyConnection({ instanceUrl, token, collectionAlias });
   patchSettings({
-    publicationUrl: verified.publicationUrl,
-    publicationName: name,
-    publicationId: verified.publicationId,
-    userId: verified.userId,
-    cookie: verified.cookie
+    instanceUrl: verified.instanceUrl,
+    publicationName: verified.publicationName,
+    collectionAlias: verified.collectionAlias,
+    username: verified.username,
+    token: verified.token
   });
   return publicSettings();
 }
 
 function disconnect() {
   patchSettings({
-    publicationUrl: '',
+    instanceUrl: '',
     publicationName: '',
-    publicationId: null,
-    userId: null,
-    cookie: ''
+    collectionAlias: '',
+    username: '',
+    token: ''
   });
   return publicSettings();
 }
@@ -324,8 +316,8 @@ function requireMastodonSettings() {
 function requireApiSettings() {
   const settings = load();
   if (!isConnected(settings)) {
-    throw new api.SubstackError(
-      'Conecta tu publicación de Substack en Ajustes antes de continuar.',
+    throw new api.WriteFreelyError(
+      'Conecta tu instancia de WriteFreely en Ajustes antes de continuar.',
       { code: 'NOT_CONNECTED' }
     );
   }

@@ -1,4 +1,4 @@
-import { useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useLayoutEffect, useMemo, useRef } from 'react'
 import {
   CheckIcon,
   CloudIcon,
@@ -6,13 +6,11 @@ import {
   ImageIcon,
   LinkIcon
 } from './Icons'
-import { api } from '../lib/api'
 import {
   countChars,
   countWords,
   formatRelative,
   formatTime,
-  mediaUrl,
   readingMinutes,
   renderMarkdown,
   slugify,
@@ -59,7 +57,6 @@ export default function Editor({
   const textareaRef = useRef(null)
   const pendingSelection = useRef(null)
   const escapeTabRef = useRef(false)
-  const [coverBusy, setCoverBusy] = useState(false)
   const deferredMarkdown = useDeferredValue(article.markdown)
 
   const html = useMemo(() => {
@@ -236,77 +233,18 @@ export default function Editor({
     transformLines((line) => line.replace(/^ {1,2}/, ''))
   }
 
-  async function insertImageFiles(files) {
-    const images = Array.from(files).filter(
-      (file) => file.type?.startsWith('image/') || /\.(png|jpe?g|gif|webp|avif|svg|bmp)$/i.test(file.name || '')
-    )
-    if (!images.length) return
-    const imported = []
-    for (const file of images) {
-      const buffer = await file.arrayBuffer()
-      const stored = await api.importImageBuffer({
-        name: file.name || 'imagen.png',
-        mime: file.type,
-        data: new Uint8Array(buffer)
-      })
-      imported.push(stored)
-    }
-    const markdown = imported.map((item) => `![](${item.relPath})`).join('\n\n')
-    insertBlock(markdown)
-  }
-
-  async function handlePickInlineImages() {
-    try {
-      const files = await api.pickImages({ multiple: true })
-      if (!files.length) return
-      const markdown = files.map((item) => `![](${item.relPath})`).join('\n\n')
-      insertBlock(markdown)
-    } catch (error) {
-      onNotify('error', error.message || 'No se pudo importar la imagen.')
-    }
-  }
-
-  async function handlePickCover() {
-    setCoverBusy(true)
-    try {
-      const files = await api.pickImages({ multiple: false })
-      if (files[0]) onChange({ coverPath: files[0].relPath, coverUrl: '' })
-    } catch (error) {
-      onNotify('error', error.message || 'No se pudo importar la portada.')
-    } finally {
-      setCoverBusy(false)
-    }
-  }
-
-  function handlePaste(event) {
-    const clipboard = event.clipboardData
-    if (!clipboard) return
-    let images = clipboard.files ? Array.from(clipboard.files).filter((file) => file.type?.startsWith('image/')) : []
-    if (!images.length && clipboard.items) {
-      images = []
-      for (const item of Array.from(clipboard.items)) {
-        if (item.kind === 'file' && item.type?.startsWith('image/')) {
-          const file = item.getAsFile()
-          if (file) images.push(file)
-        }
-      }
-    }
-    if (!images.length) return
-    event.preventDefault()
-    insertImageFiles(images).catch((error) =>
-      onNotify('error', error.message || 'No se pudo pegar la imagen.')
-    )
-  }
-
-  function handleDrop(event) {
-    const files = event.dataTransfer?.files
-    if (!files || !files.length) return
-    event.preventDefault()
-    const images = Array.from(files).filter((file) => file.type?.startsWith('image/'))
-    if (!images.length) return
-    insertImageFiles(images).catch((error) =>
-      onNotify('error', error.message || 'No se pudo soltar la imagen.')
-    )
+  function addImage() {
+    const textarea = textareaRef.current
+    if (!textarea) return
+    const value = textarea.value
+    const start = textarea.selectionStart
+    const end = textarea.selectionEnd
+    const selected = value.slice(start, end)
+    const alt = selected || 'texto alternativo'
+    const replacement = `![${alt}](https://)`
+    const urlStart = start + alt.length + 4
+    setPending(urlStart, urlStart + 8)
+    onChange({ markdown: value.slice(0, start) + replacement + value.slice(end) })
   }
 
   function handleKeyDown(event) {
@@ -354,7 +292,6 @@ export default function Editor({
   }
 
   const status = article.status || 'local'
-  const isPublished = status === 'published'
   const statusLabel = STATUS_LABELS[status] || STATUS_LABELS.local
 
   return (
@@ -385,7 +322,9 @@ export default function Editor({
                 <label htmlFor="slug-input">Slug (URL)</label>
                 <div className="slug-field">
                   <span className="slug-prefix">
-                    {settings?.publicationUrl ? `${settings.publicationUrl.replace(/^https?:\/\//, '')}/p/` : '/p/'}
+                    {settings?.instanceUrl
+                      ? `${settings.instanceUrl.replace(/^https?:\/\//, '')}/${settings.collectionAlias ? `${settings.collectionAlias}/` : ''}`
+                      : '/'}
                   </span>
                   <input
                     id="slug-input"
@@ -398,7 +337,9 @@ export default function Editor({
               </div>
               <div className="option-row option-inline">
                 <span className={`status-badge ${status}`}>{statusLabel}</span>
-                {article.substackId ? <span className="muted">ID en Substack: {article.substackId}</span> : null}
+                {article.writeFreelyId ? (
+                  <span className="muted">ID en WriteFreely: {article.writeFreelyId}</span>
+                ) : null}
                 {article.lastSyncedAt ? (
                   <span className="muted">Sincronizado {formatRelative(article.lastSyncedAt)}</span>
                 ) : null}
@@ -411,21 +352,20 @@ export default function Editor({
               ) : null}
               {hasLocalChanges ? (
                 <p className="inline-note">
-                  Hay cambios locales que aún no se han enviado a Substack. Usa «Guardar borrador» o «Publicar».
-                </p>
-              ) : null}
-              {isPublished && article.hasUnpublishedChanges ? (
-                <p className="inline-note">
-                  Hay cambios guardados como borrador en Substack que todavía no son visibles en la web.
+                  Hay cambios locales que aún no se han enviado a WriteFreely. Usa «Publicar».
                 </p>
               ) : null}
               {!connected ? (
-                <p className="inline-note">Conecta tu publicación en Ajustes para guardar borradores y publicar.</p>
+                <p className="inline-note">Conecta tu instancia en Ajustes para publicar.</p>
               ) : null}
+              <p className="inline-note">
+                WriteFreely requiere URLs públicas para las imágenes. Las imágenes locales se conservan para
+                la vista previa y Mastodon, pero no se publicarán.
+              </p>
               <div className="option-links">
                 {article.editUrl ? (
                   <button type="button" className="link-btn" onClick={() => onOpenExternal(article.editUrl)}>
-                    Abrir en Substack <ExternalIcon width={13} height={13} />
+                    Abrir en WriteFreely <ExternalIcon width={13} height={13} />
                   </button>
                 ) : null}
                 {article.publishedUrl ? (
@@ -433,7 +373,7 @@ export default function Editor({
                     Ver publicado <ExternalIcon width={13} height={13} />
                   </button>
                 ) : null}
-                {article.substackId ? (
+                {article.writeFreelyId ? (
                   <button
                     type="button"
                     className="link-btn"
@@ -441,7 +381,7 @@ export default function Editor({
                     disabled={refreshing || busy}
                   >
                     <CloudIcon width={13} height={13} />
-                    {refreshing ? 'Comprobando…' : 'Comprobar estado en Substack'}
+                    {refreshing ? 'Comprobando…' : 'Comprobar estado en WriteFreely'}
                   </button>
                 ) : null}
                 {article.mastodonUrl ? (
@@ -461,30 +401,6 @@ export default function Editor({
           </details>
         </div>
 
-        <div className={`cover-box ${article.coverPath ? 'has-cover' : ''}`}>
-          {article.coverPath ? (
-            <>
-              <img src={mediaUrl(article.coverPath)} alt="Portada del artículo" />
-              <div className="cover-actions">
-                <button type="button" className="mini-btn" onClick={handlePickCover} disabled={coverBusy}>
-                  {coverBusy ? 'Importando…' : 'Cambiar'}
-                </button>
-                <button
-                  type="button"
-                  className="mini-btn danger"
-                  onClick={() => onChange({ coverPath: '', coverUrl: '' })}
-                >
-                  Quitar
-                </button>
-              </div>
-            </>
-          ) : (
-            <button type="button" className="cover-empty" onClick={handlePickCover} disabled={coverBusy}>
-              <ImageIcon width={18} height={18} />
-              <span>{coverBusy ? 'Importando…' : 'Añadir portada'}</span>
-            </button>
-          )}
-        </div>
       </div>
 
       <div className="editor-toolbar">
@@ -515,8 +431,8 @@ export default function Editor({
           <ToolButton label="1. Lista" title="Lista numerada" onClick={toggleOrderedList} />
           <ToolButton
             label={<ImageIcon width={16} height={16} />}
-            title="Insertar imagen (también puedes pegarla o arrastrarla)"
-            onClick={handlePickInlineImages}
+            title="Insertar imagen con URL pública"
+            onClick={addImage}
           />
           <ToolButton label="—" title="Separador horizontal" onClick={() => insertBlock('---')} />
         </div>
@@ -573,12 +489,7 @@ export default function Editor({
               onBlur={() => {
                 escapeTabRef.current = false
               }}
-              onPaste={handlePaste}
-              onDrop={handleDrop}
-              onDragOver={(event) => {
-                if (event.dataTransfer?.types?.includes('Files')) event.preventDefault()
-              }}
-              placeholder="Escribe aquí en Markdown…&#10;&#10;Puedes pegar o arrastrar imágenes directamente."
+              placeholder="Escribe aquí en Markdown…&#10;&#10;Usa URLs públicas para las imágenes."
               spellCheck
               aria-label="Editor Markdown"
             />

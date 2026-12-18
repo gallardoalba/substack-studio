@@ -31,8 +31,8 @@ export function uuid() {
 
 export function mediaUrl(relPath) {
   if (!relPath) return ''
-  if (/^(https?:|data:|blob:|substack-local:)/i.test(relPath)) return relPath
-  return `substack-local://media/${String(relPath)
+  if (/^(https?:|data:|blob:|writefreely-local:)/i.test(relPath)) return relPath
+  return `writefreely-local://media/${String(relPath)
     .split('/')
     .map(encodeURIComponent)
     .join('/')}`
@@ -41,9 +41,9 @@ export function mediaUrl(relPath) {
 function localImageUrl(rawSrc) {
   const src = rawSrc.trim()
   if (!src) return rawSrc
-  if (/^(https?:|data:|blob:|substack-local:)/i.test(src)) return src
-  if (src.startsWith('/')) return `substack-local://file/?path=${encodeURIComponent(src)}`
-  return `substack-local://media/${src.split('/').map(encodeURIComponent).join('/')}`
+  if (/^(https?:|data:|blob:|writefreely-local:)/i.test(src)) return src
+  if (src.startsWith('/')) return `writefreely-local://file/?path=${encodeURIComponent(src)}`
+  return `writefreely-local://media/${src.split('/').map(encodeURIComponent).join('/')}`
 }
 
 export function localizeMarkdown(markdown) {
@@ -75,7 +75,7 @@ export function localizeMarkdown(markdown) {
 }
 
 const ALLOWED_URI =
-  /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|substack-local):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i
+  /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|writefreely-local):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i
 
 export function renderMarkdown(markdown) {
   const source = localizeMarkdown(markdown || '')
@@ -144,6 +144,6 @@ export function formatTime(date) {
 
 export const STATUS_LABELS = {
   local: 'Solo local',
-  draft: 'Borrador en Substack',
+  draft: 'Borrador local',
   published: 'Publicado'
 }

@@ -68,7 +68,7 @@ function planFor(apiKey) {
 const resolvedEndpoints = new Map();
 
 function endpointOverride() {
-  const override = String(process.env.SUBSTACK_STUDIO_DEEPL_BASE || '').trim();
+  const override = String(process.env.WRITEFREELY_STUDIO_DEEPL_BASE || '').trim();
   return override ? override.replace(/\/+$/, '') : '';
 }
 
